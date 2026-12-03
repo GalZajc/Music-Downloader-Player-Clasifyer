@@ -1469,7 +1469,8 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #restoreDeletedBtn,
 #retryUnavailableBtn,
 #startPermutationBtn,
-#createPermutationSubmitBtn {
+#createPermutationSubmitBtn,
+#ytCredsSaveBtn {
     background-color: #4CAF50 !important;
     /* Green */
     color: white !important;
@@ -1479,7 +1480,8 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #restoreDeletedBtn:hover,
 #retryUnavailableBtn:hover,
 #startPermutationBtn:hover,
-#createPermutationSubmitBtn:hover {
+#createPermutationSubmitBtn:hover,
+#ytCredsSaveBtn:hover {
     background-color: #45a049 !important;
 }
 
@@ -1885,4 +1887,59 @@ button {
 .backup-buttons button:not(.primary-btn) {
     min-height: 24px;
     height: auto;
+}
+
+/* ---- Playlist import / YouTube API dialogs ---- */
+.close-import-mode,
+.close-yt-creds {
+    font-size: 24px;
+    font-weight: bold;
+    cursor: pointer;
+    color: #888;
+}
+
+.close-import-mode:hover,
+.close-yt-creds:hover {
+    color: #e0e0e0;
+}
+
+#importModeModal,
+#ytCredsModal {
+    z-index: 1100; /* above the Download Music window */
+    align-items: center;
+    justify-content: center;
+}
+
+.import-mode-btn {
+    text-align: left;
+    padding: 9px 12px;
+    font-size: 12px;
+    white-space: normal;
+}
+
+#ytCredsModal input.dark-input {
+    width: 100%;
+    height: 24px !important;
+}
+
+#ytCredsModal input[type="checkbox"] {
+    width: auto;
+    height: auto;
+}
+
+/* Busy indicator shown while YouTube API requests are being processed */
+.api-spinner {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border: 2px solid #555;
+    border-top-color: #4CAF50;
+    border-radius: 50%;
+    vertical-align: -1px;
+    animation: api-spin 0.8s linear infinite;
+}
+
+@keyframes api-spin {
+    to { transform: rotate(360deg); }
 }

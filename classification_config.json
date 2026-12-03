@@ -54,14 +54,14 @@
       "Studio - Bad",
       "Studio - Multiple Songs",
       "Studio - To Edit",
+      "Studio;S<L - Good",
+      "Studio;S<L - Bad",
       "Live - Good",
       "Live - Bad",
       "Live - Multiple Songs",
       "Live - To Edit",
-      "Live>Studio - Good",
-      "Live>Studio - Bad",
-      "Live Exclusive - Good",
-      "Live Exclusive - Bad",
+      "Live;S<L - Good",
+      "Live;S<L - Bad",
       "Duplicate",
       "Not Music"
     ]

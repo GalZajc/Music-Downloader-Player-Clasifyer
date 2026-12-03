@@ -601,7 +601,7 @@ class YTBackup {
         return this.manuallyDeleted;
     }
 
-    async downloadVideoAndThumb(videoId, audioDir, thumbnailDir) {
+    async downloadVideoAndThumb(videoId, audioDir, thumbnailDir, progressStats = null) {
         const info = await window.electronAPI.getVideoInfo(videoId);
         if (!info.success) {
             console.log(`[YTBackup] getVideoInfo FAILED for ${videoId}. Raw error:`, info.error);
@@ -617,8 +617,10 @@ class YTBackup {
         const cleanedTitle = this.cleanFilename(title);
         this.currentTitle = cleanedTitle; // Store for progress display
 
-        // Task 19: Report current title IMMEDIATELY so it appears in the progress line while downloading
-        if (this.onProgressBar) this.onProgressBar(0, 0, 0, this.currentTitle);
+        // Task 19: Report current title IMMEDIATELY while keeping actual progress counts
+        if (this.onProgressBar && progressStats) {
+            this.onProgressBar(progressStats.completed, progressStats.failed, progressStats.total, this.currentTitle);
+        }
 
         const baseFilename = `${cleanedTitle}-(${videoId})`;
 
@@ -958,11 +960,14 @@ class YTBackup {
             // Early return if nothing to download - prevents stuck button
             if (toDownload.length === 0) {
                 this.updateProgress(`All songs already downloaded or skipped (${skipped} total).`);
+                if (this.onProgressBar) this.onProgressBar(0, 0, 0, '');
                 if (!isRetry && !Array.isArray(selectedPlaylists)) {
                     await this.generatePlaylistData(selectedPlaylists, audioDir);
                 }
                 return { completed: 0, failed: 0, skipped };
             }
+
+            if (this.onProgressBar) this.onProgressBar(0, 0, toDownload.length, '');
 
             for (let i = 0; i < toDownload.length; i++) {
                 // Check session limit
@@ -978,7 +983,7 @@ class YTBackup {
                 // Report current title *before* download starts so it appears in the progress line immediately
                 if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, this.currentTitle || "Fetching info...");
 
-                const result = await this.downloadVideoAndThumb(vid, audioDir, thumbnailDir);
+                const result = await this.downloadVideoAndThumb(vid, audioDir, thumbnailDir, { completed, failed, total: toDownload.length });
 
                 if (result.audio && result.thumbnail) {
                     completed++;

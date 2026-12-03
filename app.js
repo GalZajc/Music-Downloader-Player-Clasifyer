@@ -23,11 +23,18 @@ class MP3CategoryPlayer {
         this.sidebarChunkSize = 200;
         this.sidebarStart = 0;
         this.sidebarEnd = 0;
+        this.sidebarRenderToken = 0;    // bumped on every full re-render; stale async renders self-cancel
+        this.sidebarRendering = false;  // true while a full render is in flight
+        this.sidebarLoadingChunk = false; // true while loadMore/loadPrev is in flight
+        this.playToken = 0;               // guards async playSong against overlapping calls
         this.songDurations = {}; // Cache for song durations
         this.songPeaks = {};     // Cache for song volume peaks
 
         // YouTube Backup integration
         this.ytBackup = null;
+        this.takeoutManager = null;
+        this.pendingImportContext = null;
+        this.ytCredsAfterSave = null;
         this.backupPlaylists = {};
         this.backupPlaylistVars = {};
         this.lastPlaylistClickIndex = undefined;
@@ -37,6 +44,11 @@ class MP3CategoryPlayer {
         this.mediaKeysBound = false;
         this.audioEventsBound = false;
         this.isInitializing = false;
+
+        // Portable storage: user files live in sub-folders of the project folder
+        this.CLASSIFICATIONS_DIR_NAME = 'Song Classifications';
+        this.PERMUTATIONS_DIR_NAME = 'Saved Permutation Configs';
+        this.appPath = null;
 
         this.audioPlayer = document.getElementById('audioPlayer');
         this.timeline = document.getElementById('timeline');
@@ -254,6 +266,54 @@ class MP3CategoryPlayer {
         await window.electronAPI.saveConfig(this.config);
     }
 
+    // ---------------------------------------------------------------------
+    // Portable storage helpers
+    // ---------------------------------------------------------------------
+
+    /** Absolute path (forward slashes) of a sub-folder of the project folder. */
+    async getPortableDir(dirName) {
+        if (!this.appPath) {
+            this.appPath = (await window.electronAPI.getAppPath()).replace(/\\/g, '/');
+        }
+        const dir = `${this.appPath}/${dirName}`;
+        await window.electronAPI.ensureDir(dir);
+        return dir;
+    }
+
+    isInsideDir(filePath, dir) {
+        const norm = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        return norm(filePath).startsWith(norm(dir) + '/');
+    }
+
+    /**
+     * Resolves a remembered file path so the app keeps working when the project folder
+     * is moved: use the stored path if it exists, otherwise look for the same file name
+     * inside the portable folder. A file that lives elsewhere is copied into the portable
+     * folder. Returns null when the file can't be found.
+     */
+    async resolvePortableFile(storedPath, dirName) {
+        const dir = await this.getPortableDir(dirName);
+        const baseName = storedPath.split(/[\\/]/).pop();
+
+        if (await window.electronAPI.fileExists(storedPath)) {
+            if (this.isInsideDir(storedPath, dir)) return storedPath;
+            const copy = await window.electronAPI.copyIntoDir(storedPath, dir);
+            return copy.path;
+        }
+
+        const candidate = `${dir}/${baseName}`;
+        if (await window.electronAPI.fileExists(candidate)) return candidate;
+        return null;
+    }
+
+    /** After a file was saved somewhere, make sure there is a copy in the portable folder. */
+    async ensureCopyInDir(filePath, dirName) {
+        const dir = await this.getPortableDir(dirName);
+        if (this.isInsideDir(filePath, dir)) return filePath;
+        const copy = await window.electronAPI.copyIntoDir(filePath, dir);
+        return copy.path;
+    }
+
     getConfigKey(filename) {
         // Task 25: Use ID as key if it matches "-(ID).ext" format at the end of the filename
         // This prevents re-analysis when filenames are sanitized/changed but ID is constant
@@ -326,7 +386,11 @@ class MP3CategoryPlayer {
             await this.loadMusicFromDirectory(this.config.musicDirectory);
 
             if (this.config.lastCSVFile) {
-                await this.importCSVFromPath(this.config.lastCSVFile);
+                const csvPath = await this.resolvePortableFile(this.config.lastCSVFile, this.CLASSIFICATIONS_DIR_NAME);
+                if (csvPath) {
+                    this.config.lastCSVFile = csvPath;
+                    await this.importCSVFromPath(csvPath);
+                }
             }
 
             // Run startup scan AFTER loading music
@@ -334,10 +398,14 @@ class MP3CategoryPlayer {
 
             if (this.config.lastPermutationFile) {
                 try {
-                    console.log('Restoring last permutation config:', this.config.lastPermutationFile);
-                    await this.importConfigFromPath(this.config.lastPermutationFile);
+                    const permPath = await this.resolvePortableFile(this.config.lastPermutationFile, this.PERMUTATIONS_DIR_NAME);
+                    if (permPath) {
+                        this.config.lastPermutationFile = permPath;
+                        console.log('Restoring last permutation config:', permPath);
+                        await this.importConfigFromPath(permPath);
+                    }
                     // Automatically create permutation from the loaded config
-                    setTimeout(() => this.createPermutation(), 500);
+                    await this.createPermutation();
                 } catch (e) {
                     console.error('Failed to restore last permutation:', e);
                 }
@@ -601,12 +669,18 @@ class MP3CategoryPlayer {
 
         // Enter key for saving classification
         window.addEventListener('keydown', (e) => {
+            // Ignore global player shortcuts while any modal is open
+            const anyModalOpen = Array.from(document.querySelectorAll('.modal'))
+                .some(m => m.style.display && m.style.display !== 'none');
+            if (anyModalOpen) return;
+
             // Allow shortcuts if focus is on range, checkbox, or radio (but not text/textarea)
-            const isTextInput = (e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'number')) ||
+            const isTextInput = (e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'number' || e.target.type === 'password')) ||
                 e.target.tagName === 'TEXTAREA';
             if (isTextInput) return;
 
             if (e.key === 'Enter') {
+                e.preventDefault();
                 this.saveClassification();
             } else if (e.key === ' ') {
                 e.preventDefault();
@@ -637,6 +711,7 @@ class MP3CategoryPlayer {
         const sidebar = document.getElementById('thumbnailSidebar');
         sidebar?.addEventListener('scroll', () => {
             this.updateSidebarButtonUI();
+            if (this.sidebarRendering || this.sidebarLoadingChunk) return;
             // Task 2: Load more thumbnails when scrolling near edges
             if (sidebar.scrollTop + sidebar.clientHeight >= sidebar.scrollHeight - 100) {
                 this.loadMoreThumbnails();
@@ -665,10 +740,36 @@ class MP3CategoryPlayer {
         });
 
         document.getElementById('browseTakeoutBtn')?.addEventListener('click', async () => {
-            const dir = await window.electronAPI.selectDirectory();
-            if (dir) {
-                await this.loadBackupPlaylists(dir);
-            }
+            await this.handleBrowseTakeoutDir();
+        });
+
+        // Import Mode (a / b / c) Modal Listeners
+        document.getElementById('importModeCloseBtn')?.addEventListener('click', () => this.closeImportModeModal());
+        document.getElementById('importModeCancelBtn')?.addEventListener('click', () => this.closeImportModeModal());
+        document.getElementById('importModeReplaceBtn')?.addEventListener('click', () => this.executePlaylistImport('replace'));
+        document.getElementById('importModeAddBtn')?.addEventListener('click', () => this.executePlaylistImport('add'));
+        document.getElementById('importModeOverwriteBtn')?.addEventListener('click', () => this.executePlaylistImport('overwrite'));
+        document.getElementById('importModeChangeProfileBtn')?.addEventListener('click', () => {
+            this.openYtCredsModal({
+                focusField: 'channel',
+                onSave: () => this.refreshImportModeApiInfo()
+            });
+        });
+        document.getElementById('importModeChangeKeyBtn')?.addEventListener('click', () => {
+            this.openYtCredsModal({
+                focusField: 'key',
+                onSave: () => this.refreshImportModeApiInfo()
+            });
+        });
+
+        // YouTube API Credentials Modal Listeners
+        document.getElementById('ytCredsCloseBtn')?.addEventListener('click', () => this.closeYtCredsModal());
+        document.getElementById('ytCredsCancelBtn')?.addEventListener('click', () => this.closeYtCredsModal());
+        document.getElementById('ytCredsSaveBtn')?.addEventListener('click', () => this.saveYtCredsFromModal());
+
+        document.getElementById('ytCredsHelpLink')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            window.electronAPI.openExternal('https://console.cloud.google.com/apis/library/youtube.googleapis.com');
         });
 
         document.getElementById('selectAllBackupPlaylists')?.addEventListener('change', (e) => {
@@ -966,9 +1067,12 @@ class MP3CategoryPlayer {
     }
 
     async exportCSV() {
+        // Always start in the portable "Song Classifications" folder
+        const classDir = await this.getPortableDir(this.CLASSIFICATIONS_DIR_NAME);
+        const lastInDir = this.config.lastCSVFile && this.isInsideDir(this.config.lastCSVFile, classDir);
         const result = await window.electronAPI.showSaveDialog({
             title: 'Export Classifications CSV (Save As)',
-            defaultPath: this.config.lastCSVFile || (this.musicDirectory ? `${this.musicDirectory}/song_classifications.csv` : 'song_classifications.csv'),
+            defaultPath: (lastInDir ? this.config.lastCSVFile : `${classDir}/song_classifications.csv`).replace(/\//g, '\\'),
             filters: [{ name: 'CSV Files', extensions: ['csv'] }]
         });
 
@@ -988,7 +1092,8 @@ class MP3CategoryPlayer {
 
             const success = await window.electronAPI.saveCSV(result.filePath, csvContent);
             if (success) {
-                this.config.lastCSVFile = result.filePath;
+                // Saved somewhere else? Keep a copy in the portable folder and work on that one.
+                this.config.lastCSVFile = await this.ensureCopyInDir(result.filePath, this.CLASSIFICATIONS_DIR_NAME);
                 await this.saveConfig();
                 alert('Classifications exported successfully!');
             }
@@ -996,13 +1101,19 @@ class MP3CategoryPlayer {
     }
 
     async importCSV(fromSetup = false) {
-        const filePath = await window.electronAPI.selectFile([
-            { name: 'CSV Files', extensions: ['csv'] },
-            { name: 'All Files', extensions: ['*'] }
-        ]);
+        const classDir = await this.getPortableDir(this.CLASSIFICATIONS_DIR_NAME);
+        // Opens in the portable folder; a file picked from elsewhere is copied into it.
+        const picked = await window.electronAPI.selectFileInDir({
+            title: 'Import Classifications CSV',
+            defaultDir: classDir,
+            filters: [
+                { name: 'CSV Files', extensions: ['csv'] },
+                { name: 'All Files', extensions: ['*'] }
+            ]
+        });
 
-        if (filePath) {
-            await this.importCSVFromPath(filePath, fromSetup);
+        if (picked && picked.path) {
+            await this.importCSVFromPath(picked.path, fromSetup);
         }
     }
 
@@ -1189,7 +1300,10 @@ class MP3CategoryPlayer {
             this.loadClassificationSelections(identifier);
         }
 
+        const token = ++this.playToken;
         const fileUrl = await window.electronAPI.getFileUrl(filePath);
+        if (token !== this.playToken) return;
+
         this.audioPlayer.src = fileUrl;
 
         // Ensure audio settings (normalization) are applied for this new song
@@ -1205,12 +1319,13 @@ class MP3CategoryPlayer {
         this.updateMediaSessionState();
 
         // Smarter sidebar update: only re-render if needed
+        document.querySelectorAll('.thumbnail-item.active').forEach(el => el.classList.remove('active'));
         const activeItem = document.getElementById(`thumb-${this.currentSongIndex}`);
         if (!activeItem) {
-            this.renderThumbnailSidebar();
+            if (!this.sidebarRendering || this.currentSongIndex < this.sidebarStart || this.currentSongIndex > this.sidebarEnd) {
+                this.renderThumbnailSidebar();
+            }
         } else {
-            // Just update active class
-            document.querySelectorAll('.thumbnail-item.active').forEach(el => el.classList.remove('active'));
             activeItem.classList.add('active');
             this.centerCurrentSong();
         }
@@ -1220,22 +1335,37 @@ class MP3CategoryPlayer {
         const sidebar = document.getElementById('thumbnailSidebar');
         if (!sidebar) return;
 
+        // Every full render gets a new token. Rendering is async (one IPC call per
+        // thumbnail), so two overlapping renders used to append into the same
+        // container and produce a doubled list (0,0,1,1,2,2...). Any render whose
+        // token is no longer current now stops and discards its items.
+        const token = ++this.sidebarRenderToken;
+        this.sidebarRendering = true;
+
         // Clear and render new window
         sidebar.innerHTML = '';
         const range = Math.floor(this.sidebarChunkSize / 2);
         this.sidebarStart = Math.max(0, this.currentSongIndex - range);
         this.sidebarEnd = Math.min(this.songPermutation.length - 1, this.currentSongIndex + range);
+        const start = this.sidebarStart;
+        const end = this.sidebarEnd;
 
-        for (let i = this.sidebarStart; i <= this.sidebarEnd; i++) {
-            await this.renderSidebarItem(i, sidebar);
+        try {
+            for (let i = start; i <= end; i++) {
+                await this.renderSidebarItem(i, sidebar, false, token);
+                if (token !== this.sidebarRenderToken) return; // superseded by a newer render
+            }
+        } finally {
+            if (token === this.sidebarRenderToken) this.sidebarRendering = false;
         }
 
         // Auto-center after rendering
         this.centerCurrentSong();
     }
 
-    async renderSidebarItem(index, container, prepend = false) {
+    async renderSidebarItem(index, container, prepend = false, token = this.sidebarRenderToken) {
         const songName = this.songPermutation[index];
+        if (songName === undefined) return;
         const isYouTube = this.isYouTubeSong(songName);
         const identifier = this.getSongIdentifier(songName);
         const match = songName.match(this.getSongMatchPattern());
@@ -1271,6 +1401,12 @@ class MP3CategoryPlayer {
         }
         const thumbPath = `${this.thumbnailDirectory}/${thumbFile}`;
         img.src = await window.electronAPI.getFileUrl(thumbPath);
+
+        // The sidebar may have been re-rendered while we awaited, or this index may
+        // already be present: never insert stale or duplicate items.
+        if (token !== this.sidebarRenderToken || document.getElementById(`thumb-${index}`)) return;
+        item.classList.toggle('active', index === this.currentSongIndex);
+
         img.onerror = () => {
             img.onerror = null;
             img.src = 'placeholder.png';
@@ -1292,22 +1428,31 @@ class MP3CategoryPlayer {
     async loadMoreThumbnails() {
         const sidebar = document.getElementById('thumbnailSidebar');
         if (!sidebar) return;
+        // Don't interleave with a full render or another chunk load (scroll events fire rapidly)
+        if (this.sidebarRendering || this.sidebarLoadingChunk) return;
 
         const start = this.sidebarEnd + 1;
         const end = Math.min(this.songPermutation.length - 1, start + this.sidebarChunkSize);
 
         if (start > end) return;
 
-        this.sidebarEnd = end;
-
-        for (let i = start; i <= end; i++) {
-            await this.renderSidebarItem(i, sidebar);
+        const token = this.sidebarRenderToken;
+        this.sidebarLoadingChunk = true;
+        try {
+            for (let i = start; i <= end; i++) {
+                await this.renderSidebarItem(i, sidebar, false, token);
+                if (token !== this.sidebarRenderToken) return;
+                this.sidebarEnd = i;
+            }
+        } finally {
+            this.sidebarLoadingChunk = false;
         }
     }
 
     async loadPrevThumbnails() {
         const sidebar = document.getElementById('thumbnailSidebar');
         if (!sidebar) return;
+        if (this.sidebarRendering || this.sidebarLoadingChunk) return;
 
         const end = this.sidebarStart - 1;
         const start = Math.max(0, end - this.sidebarChunkSize);
@@ -1317,11 +1462,17 @@ class MP3CategoryPlayer {
         const oldScrollHeight = sidebar.scrollHeight;
         const oldScrollTop = sidebar.scrollTop;
 
-        this.sidebarStart = start;
-
-        // Render at the beginning
-        for (let i = end; i >= start; i--) {
-            await this.renderSidebarItem(i, sidebar, true);
+        const token = this.sidebarRenderToken;
+        this.sidebarLoadingChunk = true;
+        try {
+            // Render at the beginning
+            for (let i = end; i >= start; i--) {
+                await this.renderSidebarItem(i, sidebar, true, token);
+                if (token !== this.sidebarRenderToken) return;
+                this.sidebarStart = i;
+            }
+        } finally {
+            this.sidebarLoadingChunk = false;
         }
 
         // Maintain scroll position after adding items at top
@@ -1333,9 +1484,8 @@ class MP3CategoryPlayer {
         const activeItem = document.getElementById(`thumb-${this.currentSongIndex}`);
         if (activeItem) {
             activeItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        } else {
-            // If the item is not yet rendered, we should ideally render it
-            // but for now let's just render the sidebar around it if possible
+        } else if (!this.sidebarRendering) {
+            // If the item is not yet rendered, render the sidebar around it
             this.renderThumbnailSidebar().then(() => {
                 const retryItem = document.getElementById(`thumb-${this.currentSongIndex}`);
                 if (retryItem) retryItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2330,7 +2480,15 @@ class MP3CategoryPlayer {
             // But checking just in case
             for (let i = 0; i < filteredSongs.length; i++) {
                 const songName = filteredSongs[i];
-                let duration = this.songDurations[songName];
+                const durationKey = this.getConfigKey(songName);
+                // Startup scanning stores YouTube durations by video ID, while
+                // non-YouTube files keep their full filename as the key.
+                let duration = this.songDurations[durationKey];
+
+                // Preserve compatibility with configs created before ID-based keys.
+                if (duration === undefined && durationKey !== songName) {
+                    duration = this.songDurations[songName];
+                }
 
                 // Fallback probe if somehow missing (should be rare/impossible with startup scan)
                 if (duration === undefined) {
@@ -2339,7 +2497,7 @@ class MP3CategoryPlayer {
                         // Synchronous-like via await for individual file fallback
                         try {
                             duration = await window.electronAPI.getDuration(filePath);
-                            if (duration) this.songDurations[songName] = duration;
+                            if (duration) this.songDurations[durationKey] = duration;
                         } catch (e) { }
                     }
                 }
@@ -2371,6 +2529,8 @@ class MP3CategoryPlayer {
         // This ensures the next playSong() call will consider the sidebar "not rendered"
         // and trigger a full renderThumbnailSidebar() in the new correct order.
         const sidebar = document.getElementById('thumbnailSidebar');
+        this.sidebarRenderToken++; // cancel any render still running for the old permutation
+        this.sidebarRendering = false;
         if (sidebar) sidebar.innerHTML = '';
 
         this.playCurrentSong();
@@ -2393,25 +2553,34 @@ class MP3CategoryPlayer {
             minDuration: document.getElementById('minDuration')?.value,
             maxDuration: document.getElementById('maxDuration')?.value
         }, null, 2);
+        const permDir = await this.getPortableDir(this.PERMUTATIONS_DIR_NAME);
+        const lastInDir = this.config.lastPermutationFile && this.isInsideDir(this.config.lastPermutationFile, permDir);
         const result = await window.electronAPI.showSaveDialog({
             title: 'Export Permutation Config',
-            defaultPath: this.config.lastPermutationFile || (this.musicDirectory ? `${this.musicDirectory}/permutation_config.json` : 'permutation_config.json'),
+            defaultPath: (lastInDir ? this.config.lastPermutationFile : `${permDir}/permutation_config.json`).replace(/\//g, '\\'),
             filters: [{ name: 'JSON Files', extensions: ['json'] }]
         });
 
         if (!result.canceled && result.filePath) {
             const success = await window.electronAPI.saveCSV(result.filePath, json);
             if (success) {
-                this.config.lastPermutationFile = result.filePath;
+                // Saved somewhere else? Keep a copy in the portable folder and remember that one.
+                this.config.lastPermutationFile = await this.ensureCopyInDir(result.filePath, this.PERMUTATIONS_DIR_NAME);
                 await this.saveConfig();
             }
         }
     }
 
     async importConfig() {
-        const filePath = await window.electronAPI.selectFile([{ name: 'JSON Files', extensions: ['json'] }]);
-        if (!filePath) return;
-        await this.importConfigFromPath(filePath);
+        const permDir = await this.getPortableDir(this.PERMUTATIONS_DIR_NAME);
+        // Opens in the portable folder; a file picked from elsewhere is copied into it.
+        const picked = await window.electronAPI.selectFileInDir({
+            title: 'Import Permutation Config',
+            defaultDir: permDir,
+            filters: [{ name: 'JSON Files', extensions: ['json'] }]
+        });
+        if (!picked || !picked.path) return;
+        await this.importConfigFromPath(picked.path);
     }
 
     async importConfigFromPath(filePath) {
@@ -2495,6 +2664,9 @@ class MP3CategoryPlayer {
             try {
                 const appPath = await window.electronAPI.getAppPath();
                 const ytBackup = new YTBackup(appPath);
+                this.takeoutManager = new TakeoutManager(appPath, ytBackup);
+                ytBackup.takeoutManager = this.takeoutManager;
+                await window.electronAPI.ensureDir(this.takeoutManager.dir);
 
                 // Set progress callback
                 // Set progress callback
@@ -2577,16 +2749,14 @@ class MP3CategoryPlayer {
                     if (maxDlInput) maxDlInput.value = ytBackup.settings.max_downloads;
                 }
 
-                // 4. Restore takeout folder and auto-load
-                if (ytBackup.settings.takeout_folder) {
-                    console.log('[YTBackup] Restoring folder path:', ytBackup.settings.takeout_folder);
-                    this.currentTakeoutFolder = ytBackup.settings.takeout_folder;
-                    // Auto-load if path is present
-                    this.loadBackupPlaylists(ytBackup.settings.takeout_folder).catch(err => {
+                // 4. Portable default: always use the project's "seznami predvajanja" folder
+                const portableTakeoutFolder = this.takeoutManager ? this.takeoutManager.dir : ytBackup.settings.takeout_folder;
+                if (portableTakeoutFolder) {
+                    console.log('[YTBackup] Loading portable takeout folder:', portableTakeoutFolder);
+                    this.currentTakeoutFolder = portableTakeoutFolder;
+                    this.loadBackupPlaylists(portableTakeoutFolder).catch(err => {
                         console.error('[YTBackup] Auto-load failed:', err);
                     });
-                } else {
-                    console.log('[YTBackup] No takeout_folder found in settings.');
                 }
             }).catch(err => {
                 console.error('[YTBackup] Modal init crash:', err);
@@ -2617,7 +2787,10 @@ class MP3CategoryPlayer {
 
             // Load playlists from takeout folder
             console.log('[YTBackup] Requesting takeout data loading...');
-            this.backupPlaylists = await ytBackup.loadGoogleTakeoutData(takeoutFolder);
+            this.backupPlaylists = this.takeoutManager
+                ? await this.takeoutManager.loadPlaylists(takeoutFolder)
+                : await ytBackup.loadGoogleTakeoutData(takeoutFolder);
+            ytBackup.playlists = this.backupPlaylists;
             console.log('[YTBackup] Takeout data loaded. Playlists:', Object.keys(this.backupPlaylists).length);
 
             // Load saved selections - be EXTREMELY picky
@@ -2671,9 +2844,25 @@ class MP3CategoryPlayer {
         // Sort
         if (sortBy === 'name') {
             playlistArray.sort((a, b) => a.title.localeCompare(b.title));
+        } else if (sortBy === 'unchecked_name') {
+            playlistArray.sort((a, b) => {
+                const aChecked = !!this.backupPlaylistVars[a.id];
+                const bChecked = !!this.backupPlaylistVars[b.id];
+                if (aChecked !== bChecked) return aChecked ? 1 : -1;
+                return a.title.localeCompare(b.title);
+            });
+        } else if (sortBy === 'unchecked_count') {
+            playlistArray.sort((a, b) => {
+                const aChecked = !!this.backupPlaylistVars[a.id];
+                const bChecked = !!this.backupPlaylistVars[b.id];
+                if (aChecked !== bChecked) return aChecked ? 1 : -1;
+                return b.count - a.count;
+            });
         } else {
             playlistArray.sort((a, b) => b.count - a.count);
         }
+
+        const prevScrollTop = container.scrollTop;
 
         // Render
         container.innerHTML = '';
@@ -2693,6 +2882,17 @@ class MP3CategoryPlayer {
             // Prevent text selection
             div.style.userSelect = 'none';
 
+            const persistSelectionState = () => {
+                if (this.ytBackup) {
+                    this.ytBackup.savePlaylistSelections(this.backupPlaylistVars);
+                }
+                const selectedCount = Object.values(this.backupPlaylistVars).filter(v => v === true).length;
+                const statusEl = document.getElementById('backupStatus');
+                if (statusEl && statusEl.textContent.startsWith('Loaded ')) {
+                    statusEl.textContent = `Loaded ${Object.keys(this.backupPlaylists).length} playlists (${selectedCount} pre-selected). Ready.`;
+                }
+            };
+
             const handleShift = (shouldSelect) => {
                 const start = Math.min(this.lastBackupClickIndex, index);
                 const end = Math.max(this.lastBackupClickIndex, index);
@@ -2701,6 +2901,7 @@ class MP3CategoryPlayer {
                     this.backupPlaylistVars[pid] = shouldSelect;
                 }
                 this.lastBackupClickIndex = index;
+                persistSelectionState();
                 this.renderBackupPlaylistList();
             };
 
@@ -2714,6 +2915,13 @@ class MP3CategoryPlayer {
                     this.backupPlaylistVars[pl.id] = isChecked;
                     this.lastBackupClickIndex = index;
                     this.lastBackupClickAction = isChecked;
+                    persistSelectionState();
+
+                    // When sorting by unchecked first, immediately move the checked/unchecked item
+                    if (sortBy === 'unchecked_name' || sortBy === 'unchecked_count') {
+                        this.renderBackupPlaylistList();
+                        return;
+                    }
 
                     const selectAllCb = document.getElementById('selectAllBackupPlaylists');
                     if (selectAllCb) {
@@ -2743,6 +2951,8 @@ class MP3CategoryPlayer {
             div.appendChild(label);
             container.appendChild(div);
         });
+
+        container.scrollTop = prevScrollTop;
 
         // Update select all checkbox state
         const selectAllCb = document.getElementById('selectAllBackupPlaylists');
@@ -2831,12 +3041,12 @@ class MP3CategoryPlayer {
         const countsEl = document.getElementById('backupProgressCounts');
         if (successBar) successBar.style.width = '0%';
         if (failedBar) { failedBar.style.width = '0%'; failedBar.style.left = '0%'; }
-        if (countsEl) countsEl.innerHTML = `0/<b>${Object.keys(selectedPlaylists).length}</b> | <span style="color: #4CAF50;">Success: 0</span> | <span style="color: #f44336;">Failed: 0</span>`;
+        if (countsEl) countsEl.innerHTML = '';
 
         // Task 7: Setup progress bar callback for green/red segments
         ytBackup.onProgressBar = (success, failed, total, songName) => {
-            const successPct = (success / total) * 100;
-            const failedPct = (failed / total) * 100;
+            const successPct = total > 0 ? (success / total) * 100 : 0;
+            const failedPct = total > 0 ? (failed / total) * 100 : 0;
 
             if (successBar) successBar.style.width = `${successPct}%`;
             if (failedBar) {
@@ -2886,37 +3096,242 @@ class MP3CategoryPlayer {
         }
     }
 
-    async generatePlaylistDataOnly() {
-        const selectedPlaylists = this.getSelectedBackupPlaylists();
+    async handleBrowseTakeoutDir() {
+        const dir = await window.electronAPI.selectDirectory();
+        if (!dir) return;
 
-        if (Object.keys(selectedPlaylists).length === 0) {
-            alert('Please select at least one playlist.');
+        await this.initYTBackup();
+        const normSelected = dir.replace(/\\/g, '/').replace(/\/+$/, '');
+        const normPortable = this.takeoutManager.dir.replace(/\\/g, '/').replace(/\/+$/, '');
+
+        if (normSelected.toLowerCase() === normPortable.toLowerCase()) {
+            await this.loadBackupPlaylists(this.takeoutManager.dir);
             return;
         }
 
-        if (!this.musicDirectory) {
-            alert('Please set up your music directory first.');
+        const source = await this.takeoutManager.findTakeoutSource(dir);
+        if (!source) {
+            alert('The selected folder does not contain valid Takeout playlist CSV files.');
+            return;
+        }
+
+        this.openImportModeModal({
+            type: 'takeout',
+            source
+        });
+    }
+
+    async generatePlaylistDataOnly() {
+        const ytBackup = await this.initYTBackup();
+        const hasKey = !!(ytBackup.settings.yt_api_key && ytBackup.settings.yt_api_key.trim());
+        const hasChannel = !!(ytBackup.settings.yt_channel && ytBackup.settings.yt_channel.trim());
+
+        if (!hasKey || !hasChannel) {
+            this.openYtCredsModal({
+                focusField: !hasKey ? 'key' : 'channel',
+                onSave: () => this.openImportModeModal({ type: 'api' })
+            });
+            return;
+        }
+
+        this.openImportModeModal({ type: 'api' });
+    }
+
+    openImportModeModal(context) {
+        this.pendingImportContext = context;
+        const modal = document.getElementById('importModeModal');
+        const titleEl = document.getElementById('importModeTitle');
+        const descEl = document.getElementById('importModeDescription');
+        const apiBar = document.getElementById('importModeApiBar');
+        const apiInfo = document.getElementById('importModeApiInfo');
+        if (!modal) return;
+
+        if (apiBar) apiBar.style.display = 'flex';
+
+        if (context.type === 'takeout') {
+            if (titleEl) titleEl.textContent = '📁 Import Takeout Playlists';
+            if (descEl) {
+                descEl.textContent = `Found ${context.source.videos.length} playlist CSV files in "${context.source.dir}". How would you like to update the program's playlist folder?`;
+            }
+            if (apiInfo) apiInfo.style.display = 'none';
+        } else {
+            if (titleEl) titleEl.textContent = '🔗 Update Playlists Data (YouTube API)';
+            if (descEl) {
+                descEl.textContent = 'Choose how the playlists fetched from your YouTube channel should update the program\'s playlist folder:';
+            }
+            this.refreshImportModeApiInfo();
+        }
+
+        modal.style.display = 'flex';
+    }
+
+    refreshImportModeApiInfo() {
+        const apiInfo = document.getElementById('importModeApiInfo');
+        if (!apiInfo || !this.ytBackup) return;
+        const ch = this.ytBackup.settings.yt_channel || '(not set)';
+        const key = this.ytBackup.settings.yt_api_key || '(not set)';
+        apiInfo.style.display = 'block';
+        apiInfo.textContent = `YouTube profile: ${ch}  |  API key: ${key}`;
+    }
+
+    closeImportModeModal() {
+        const modal = document.getElementById('importModeModal');
+        if (modal) modal.style.display = 'none';
+    }
+
+    openYtCredsModal({ focusField = 'key', onSave = null } = {}) {
+        this.ytCredsAfterSave = onSave;
+        const modal = document.getElementById('ytCredsModal');
+        const keyInput = document.getElementById('ytCredsKeyInput');
+        const chInput = document.getElementById('ytCredsChannelInput');
+        const errEl = document.getElementById('ytCredsError');
+        if (!modal) return;
+
+        if (keyInput) {
+            keyInput.value = (this.ytBackup && this.ytBackup.settings.yt_api_key) || '';
+            keyInput.type = 'text';
+        }
+        if (chInput) {
+            chInput.value = (this.ytBackup && this.ytBackup.settings.yt_channel) || '';
+        }
+        if (errEl) errEl.textContent = '';
+
+        modal.style.display = 'flex';
+        setTimeout(() => {
+            if (focusField === 'channel' && chInput) chInput.focus();
+            else if (keyInput) keyInput.focus();
+        }, 50);
+    }
+
+    closeYtCredsModal() {
+        const modal = document.getElementById('ytCredsModal');
+        if (modal) modal.style.display = 'none';
+        this.ytCredsAfterSave = null;
+    }
+
+    async saveYtCredsFromModal() {
+        const keyInput = document.getElementById('ytCredsKeyInput');
+        const chInput = document.getElementById('ytCredsChannelInput');
+        const errEl = document.getElementById('ytCredsError');
+        const apiKey = (keyInput?.value || '').trim();
+        const channel = (chInput?.value || '').trim();
+
+        if (!apiKey) {
+            if (errEl) errEl.textContent = 'Please enter a YouTube Data API v3 key.';
+            return;
+        }
+        if (!channel) {
+            if (errEl) errEl.textContent = 'Please enter a YouTube channel (@handle, URL or channel ID).';
             return;
         }
 
         const ytBackup = await this.initYTBackup();
+        ytBackup.settings.yt_api_key = apiKey;
+        ytBackup.settings.yt_channel = channel;
+        await ytBackup.saveSettings();
 
-        // Save playlist selections
-        // Save playlist selections before generating
-        await ytBackup.savePlaylistSelections(this.backupPlaylistVars);
+        const cb = this.ytCredsAfterSave;
+        this.closeYtCredsModal();
+        if (typeof cb === 'function') cb();
+    }
 
-        document.getElementById('backupStatus').textContent = 'Generating playlist data...';
+    async executePlaylistImport(mode) {
+        const context = this.pendingImportContext;
+        this.closeImportModeModal();
+        if (!context) return;
+
+        const ytBackup = await this.initYTBackup();
+        const statusEl = document.getElementById('backupStatus');
+        const countsEl = document.getElementById('backupProgressCounts');
+        const successBar = document.getElementById('backupProgressBarSuccess');
+        const failedBar = document.getElementById('backupProgressBarFailed');
+        const startBtn = document.getElementById('startDownloadBtn');
+        const updateBtn = document.getElementById('generateLinksOnlyBtn');
+        const browseBtn = document.getElementById('browseTakeoutBtn');
+
+        const setBusy = (busy) => {
+            if (startBtn) startBtn.disabled = busy;
+            if (updateBtn) updateBtn.disabled = busy;
+            if (browseBtn) browseBtn.disabled = busy;
+        };
 
         try {
-            const outputFolder = this.musicDirectory.split('/').slice(0, -1).join('/');
-            const playlistData = await ytBackup.generatePlaylistData(selectedPlaylists, outputFolder);
-            const count = Object.keys(playlistData).length;
-            document.getElementById('backupStatus').textContent = `Playlist data updated for ${count} playlists.`;
+            setBusy(true);
+            let source = context.source;
 
-            // Reload playlists in main app
-            await this.loadPlaylists();
+            if (context.type === 'api') {
+                const apiKey = (ytBackup.settings.yt_api_key || '').trim();
+                const channel = (ytBackup.settings.yt_channel || '').trim();
+                if (!apiKey || !channel) {
+                    setBusy(false);
+                    this.openYtCredsModal({ onSave: () => this.openImportModeModal({ type: 'api' }) });
+                    return;
+                }
+
+                if (successBar) successBar.style.width = '0%';
+                if (failedBar) { failedBar.style.width = '0%'; failedBar.style.left = '0%'; }
+                if (statusEl) statusEl.innerHTML = '<span class="api-spinner"></span> Connecting to YouTube API...';
+                if (countsEl) countsEl.textContent = 'Looking up channel...';
+
+                const unsubscribe = window.electronAPI.onYtApiProgress((p) => {
+                    if (statusEl) {
+                        statusEl.innerHTML = `<span class="api-spinner"></span> Processing YouTube API requests...`;
+                    }
+                    if (p.total && p.current !== undefined) {
+                        const pct = Math.round((p.current / p.total) * 100);
+                        if (successBar) successBar.style.width = `${pct}%`;
+                        if (countsEl) countsEl.innerHTML = `${p.current}/<b>${p.total}</b> playlists | <span style="color: #888;">${p.message || ''}</span>`;
+                    } else if (countsEl && p.message) {
+                        countsEl.textContent = p.message;
+                    }
+                });
+
+                let apiRes;
+                try {
+                    apiRes = await window.electronAPI.fetchYtPlaylists(apiKey, channel);
+                } finally {
+                    if (typeof unsubscribe === 'function') unsubscribe();
+                }
+
+                if (!apiRes || !apiRes.success) {
+                    const errMsg = (apiRes && apiRes.error) || 'Failed to fetch playlists from YouTube API.';
+                    if (statusEl) statusEl.textContent = `YouTube API Error: ${errMsg}`;
+                    if (countsEl) countsEl.textContent = '';
+                    alert(`YouTube API Error:\n${errMsg}`);
+                    this.openYtCredsModal({ onSave: () => this.openImportModeModal({ type: 'api' }) });
+                    return;
+                }
+
+                if (successBar) successBar.style.width = '100%';
+                if (statusEl) statusEl.innerHTML = '<span class="api-spinner"></span> Saving playlist files...';
+                source = await this.takeoutManager.sourceFromApi(apiRes);
+            } else {
+                if (statusEl) statusEl.textContent = 'Updating playlist files...';
+            }
+
+            const stats = await this.takeoutManager.importSource(source, mode);
+            await this.loadBackupPlaylists(this.takeoutManager.dir);
+
+            // Also keep playlist_data.json & main app playlist filter synchronized
+            const selectedPlaylists = this.getSelectedBackupPlaylists();
+            const toSync = Object.keys(selectedPlaylists).length > 0 ? selectedPlaylists : this.backupPlaylists;
+            if (Object.keys(toSync).length > 0) {
+                const outputFolder = this.musicDirectory ? this.musicDirectory.split('/').slice(0, -1).join('/') : '';
+                await ytBackup.generatePlaylistData(toSync, outputFolder);
+                await this.loadPlaylists();
+            }
+
+            const selectedCount = Object.values(this.backupPlaylistVars).filter(v => v === true).length;
+            if (statusEl) {
+                statusEl.textContent = `Loaded ${Object.keys(this.backupPlaylists).length} playlists (${selectedCount} pre-selected). Updated (${stats.copied} written, ${stats.skipped} kept).`;
+            }
+            if (countsEl) countsEl.textContent = '';
         } catch (err) {
-            document.getElementById('backupStatus').textContent = `Error: ${err.message}`;
+            console.error('[YTBackup] Playlist import failed:', err);
+            if (statusEl) statusEl.textContent = `Error: ${err.message}`;
+            alert('Error updating playlists: ' + err.message);
+        } finally {
+            setBusy(false);
         }
     }
 
@@ -3024,8 +3439,8 @@ class MP3CategoryPlayer {
         const countsEl = document.getElementById('backupProgressCounts');
 
         this.ytBackup.onProgressBar = (success, failed, total, songName) => {
-            const successPct = (success / total) * 100;
-            const failedPct = (failed / total) * 100;
+            const successPct = total > 0 ? (success / total) * 100 : 0;
+            const failedPct = total > 0 ? (failed / total) * 100 : 0;
             if (successBar) successBar.style.width = `${successPct}%`;
             if (failedBar) {
                 failedBar.style.left = `${successPct}%`;
@@ -3138,8 +3553,8 @@ class MP3CategoryPlayer {
         const countsEl = document.getElementById('backupProgressCounts');
 
         this.ytBackup.onProgressBar = (success, failed, total, songName) => {
-            const successPct = (success / total) * 100;
-            const failedPct = (failed / total) * 100;
+            const successPct = total > 0 ? (success / total) * 100 : 0;
+            const failedPct = total > 0 ? (failed / total) * 100 : 0;
             if (successBar) successBar.style.width = `${successPct}%`;
             if (failedBar) {
                 failedBar.style.left = `${successPct}%`;

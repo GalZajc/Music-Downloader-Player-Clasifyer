@@ -327,6 +327,8 @@
                             <select id="backupPlaylistSortSelect" style="padding: 1px; height: 20px;">
                                 <option value="name">Name</option>
                                 <option value="count"># of videos</option>
+                                <option value="unchecked_name">Unchecked first, then name</option>
+                                <option value="unchecked_count">Unchecked first, then # of videos</option>
                             </select>
                         </div>
                     </div>
@@ -486,7 +488,62 @@
         </div>
     </div>
 
+    <!-- Playlist import mode (a / b / c) -->
+    <div id="importModeModal" class="modal">
+        <div class="modal-content" style="max-width: 560px;">
+            <div class="modal-header">
+                <h2 id="importModeTitle">Import playlists</h2>
+                <span class="close-import-mode" id="importModeCloseBtn">×</span>
+            </div>
+            <div class="modal-body" style="overflow: auto; gap: 8px;">
+                <div id="importModeApiBar" style="display: flex; gap: 8px;">
+                    <button id="importModeChangeProfileBtn">👤 Change YouTube profile</button>
+                    <button id="importModeChangeKeyBtn">🔑 Change API key</button>
+                </div>
+                <div id="importModeApiInfo" style="display: none; font-size: 11px; color: #aaa;"></div>
+                <p id="importModeDescription" style="line-height: 1.4; margin: 4px 0;"></p>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <button id="importModeReplaceBtn" class="import-mode-btn"><b>a)</b> Delete the old playlist files and copy in the new ones</button>
+                    <button id="importModeAddBtn" class="import-mode-btn"><b>b)</b> Only add files that are not there yet</button>
+                    <button id="importModeOverwriteBtn" class="import-mode-btn"><b>c)</b> Add missing files and replace existing ones with the new versions</button>
+                </div>
+                <p style="font-size: 10px; color: #888; margin-top: 6px;">The main playlist list file is updated so that it names exactly the playlists whose files are present afterwards.</p>
+            </div>
+            <div class="modal-footer">
+                <span style="flex: 1;"></span>
+                <button id="importModeCancelBtn">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- YouTube API credentials -->
+    <div id="ytCredsModal" class="modal">
+        <div class="modal-content" style="max-width: 520px;">
+            <div class="modal-header">
+                <h2>🔑 YouTube API Setup</h2>
+                <span class="close-yt-creds" id="ytCredsCloseBtn">×</span>
+            </div>
+            <div class="modal-body" style="overflow: auto; gap: 8px;">
+                <p style="font-size: 11px; color: #aaa; line-height: 1.4;">
+                    Enter a YouTube Data API v3 key and the channel whose playlists should be loaded. Both are
+                    remembered. Note: with an API key only <b>public</b> playlists are visible (private ones still need Takeout).
+                </p>
+                <label for="ytCredsKeyInput" style="font-size: 11px;">API key</label>
+                <input type="text" id="ytCredsKeyInput" class="dark-input" spellcheck="false" autocomplete="off">
+                <label for="ytCredsChannelInput" style="font-size: 11px;">YouTube channel (URL, @handle or handle)</label>
+                <input type="text" id="ytCredsChannelInput" class="dark-input" spellcheck="false" autocomplete="off" placeholder="https://www.youtube.com/@channel, @channel or channel">
+                <div id="ytCredsError" style="color: #f44336; font-size: 11px; min-height: 14px;"></div>
+            </div>
+            <div class="modal-footer">
+                <a href="#" id="ytCredsHelpLink" style="font-size: 11px; color: #00aaff; align-self: center;">How do I get an API key?</a>
+                <span style="flex: 1;"></span>
+                <button id="ytCredsSaveBtn" class="primary-btn">Save</button>
+                <button id="ytCredsCancelBtn">Cancel</button>
+            </div>
+        </div>
+    </div>
     <script src="ytBackup.js"></script>
+    <script src="takeoutManager.js"></script>
     <script src="app.js"></script>
 </body>
 

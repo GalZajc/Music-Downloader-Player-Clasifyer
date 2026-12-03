@@ -421,22 +421,6 @@ ipcMain.handle('delete-file', async (event, filePath) => {
 });
 
 ipcMain.handle('spawn-yt-dlp', async (event, { videoId, outputPath, baseFilename }) => {
-  // Helper to find ffmpeg using the working python environment
-  let ffmpegDir = '';
-  try {
-    // Use python to find ffmpeg in the user's path (e.g. WinGet location)
-    const stdout = execSync('python -c "import shutil; print(shutil.which(\'ffmpeg\') or \'\')"', { encoding: 'utf8' });
-    const ffmpegExe = stdout.trim();
-    if (ffmpegExe) {
-      ffmpegDir = path.dirname(ffmpegExe);
-      console.log('[Main] Found FFmpeg at:', ffmpegDir);
-    } else {
-      console.warn('[Main] FFmpeg not found via Python lookup.');
-    }
-  } catch (e) {
-    console.error('[Main] Failed to detect FFmpeg:', e);
-  }
-
   return new Promise(async (resolve) => {
     const outputTemplate = path.join(outputPath, `${baseFilename}.%(ext)s`);
     let lastError = '';
@@ -446,17 +430,11 @@ ipcMain.handle('spawn-yt-dlp', async (event, { videoId, outputPath, baseFilename
     for (const attempt of attempts) {
       const args = [
         '-f', 'bestaudio',
-        '-x', '--audio-format', 'mp3',
-        '--audio-quality', '0',
         '-o', outputTemplate,
         '--no-playlist',
         '--quiet',
         ...getYtDlpSharedArgs()
       ];
-
-      if (ffmpegDir) {
-        args.push('--ffmpeg-location', ffmpegDir);
-      }
 
       const result = await runPythonYtDlp([...args, ...attempt.args, '--', videoId]);
 
@@ -579,4 +557,272 @@ ipcMain.handle('file-exists', async (event, filePath) => {
 
 ipcMain.handle('get-app-path', () => {
   return app.getAppPath();
+});
+
+
+// ============================================================
+// Portable-app helpers (everything lives inside the project folder)
+// ============================================================
+
+function samePath(a, b) {
+  return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+}
+
+function isInsideDir(filePath, dir) {
+  const rel = path.relative(path.resolve(dir).toLowerCase(), path.resolve(filePath).toLowerCase());
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+// Returns a path in `dir` for `fileName` that does not clobber an existing different file.
+function uniqueDestPath(dir, fileName) {
+  const ext = path.extname(fileName);
+  const base = path.basename(fileName, ext);
+  let candidate = path.join(dir, fileName);
+  let n = 2;
+  while (fs.existsSync(candidate)) {
+    candidate = path.join(dir, `${base} (${n})${ext}`);
+    n++;
+  }
+  return candidate;
+}
+
+// Copies `src` into `dir` unless it is already inside it. Never overwrites existing files.
+function copyIntoDir(src, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  if (isInsideDir(src, dir)) return { path: src, copied: false };
+  const dest = uniqueDestPath(dir, path.basename(src));
+  fs.copyFileSync(src, dest);
+  return { path: dest, copied: true };
+}
+
+ipcMain.handle('ensure-dir', async (event, dirPath) => {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+    return true;
+  } catch (err) {
+    console.error('ensure-dir failed:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('remove-dir', async (event, dirPath) => {
+  try {
+    fs.rmSync(dirPath, { recursive: true, force: true });
+    return true;
+  } catch (err) {
+    console.error('remove-dir failed:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('list-subdirs', async (event, dirPath) => {
+  try {
+    return fs.readdirSync(dirPath, { withFileTypes: true })
+      .filter(d => d.isDirectory())
+      .map(d => d.name);
+  } catch (err) {
+    return [];
+  }
+});
+
+ipcMain.handle('copy-file', async (event, { src, dest, overwrite }) => {
+  try {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (!overwrite && fs.existsSync(dest)) return false;
+    if (samePath(src, dest)) return true;
+    fs.copyFileSync(src, dest);
+    return true;
+  } catch (err) {
+    console.error('copy-file failed:', err);
+    return false;
+  }
+});
+
+ipcMain.handle('copy-into-dir', async (event, { src, dir }) => {
+  try {
+    return copyIntoDir(src, dir);
+  } catch (err) {
+    console.error('copy-into-dir failed:', err);
+    return { path: src, copied: false, error: err.message };
+  }
+});
+
+// Open-file dialog that always starts in `defaultDir`. A file picked from anywhere
+// else is copied into `defaultDir` automatically so the app stays portable.
+ipcMain.handle('select-file-in-dir', async (event, { defaultDir, filters, title }) => {
+  fs.mkdirSync(defaultDir, { recursive: true });
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title,
+    defaultPath: path.normalize(defaultDir),
+    properties: ['openFile'],
+    filters: filters || [{ name: 'All Files', extensions: ['*'] }]
+  });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  try {
+    const res = copyIntoDir(result.filePaths[0], defaultDir);
+    return { path: res.path, original: result.filePaths[0], copied: res.copied };
+  } catch (err) {
+    console.error('select-file-in-dir copy failed:', err);
+    return { path: result.filePaths[0], original: result.filePaths[0], copied: false, error: err.message };
+  }
+});
+
+// ============================================================
+// YouTube Data API (API key only => public playlists of a channel)
+// ============================================================
+
+async function ytApiGet(endpoint, params, apiKey) {
+  const url = new URL(`https://www.googleapis.com/youtube/v3/${endpoint}`);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
+  }
+  url.searchParams.set('key', apiKey);
+
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (err) {
+    throw new Error(`Network error: ${err.message}`);
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const apiErr = data && data.error;
+    const reason = apiErr && apiErr.errors && apiErr.errors[0] && apiErr.errors[0].reason;
+    let msg = (apiErr && apiErr.message) || `HTTP ${res.status}`;
+    if (reason === 'quotaExceeded') msg = 'YouTube API daily quota exceeded. Try again tomorrow.';
+    else if (reason === 'keyInvalid' || /API key not valid/i.test(msg)) msg = 'The API key is not valid.';
+    const e = new Error(msg);
+    e.reason = reason;
+    e.status = res.status;
+    throw e;
+  }
+  return data;
+}
+
+function extractChannelToken(input) {
+  let s = String(input || '').trim();
+  if (!s) return { raw: '', id: null, handle: null, plain: null };
+
+  // Check for explicit UC... channel ID (24 chars)
+  const idMatch = s.match(/\b(UC[\w-]{22})\b/);
+  if (idMatch && (/^UC[\w-]{22}$/.test(s) || /\/channel\//i.test(s))) {
+    return { raw: s, id: idMatch[1], handle: null, plain: idMatch[1] };
+  }
+
+  // Strip protocol & domain if a youtube.com URL was provided
+  const urlMatch = s.match(/(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/(.+)/i);
+  if (urlMatch) {
+    let pathPart = urlMatch[1].split(/[?#]/)[0].replace(/^\/+|\/+$/g, '');
+    // Remove leading prefix segments like c/, user/, channel/
+    pathPart = pathPart.replace(/^(?:c|user|channel)\//i, '');
+    // Take first segment (in case /playlists, /videos, /featured etc. is appended)
+    s = pathPart.split('/')[0] || s;
+  }
+
+  try { s = decodeURIComponent(s).trim(); } catch (e) { s = s.trim(); }
+  const plain = s.replace(/^@+/, '').trim();
+  const handle = plain ? `@${plain}` : null;
+  return { raw: input, id: null, handle, plain };
+}
+
+async function resolveYtChannel(input, apiKey) {
+  const parsed = extractChannelToken(input);
+  if (!parsed.id && !parsed.plain) throw new Error('No YouTube channel entered.');
+
+  if (parsed.id) {
+    const data = await ytApiGet('channels', { part: 'snippet', id: parsed.id }, apiKey);
+    if (data.items && data.items.length) return { id: data.items[0].id, title: data.items[0].snippet.title };
+    throw new Error('Channel ID not found.');
+  }
+
+  // 1. Try YouTube handle (@name) - works for URLs, @handle, and plain handle
+  if (parsed.handle) {
+    const data = await ytApiGet('channels', { part: 'snippet', forHandle: parsed.handle }, apiKey);
+    if (data.items && data.items.length) return { id: data.items[0].id, title: data.items[0].snippet.title };
+  }
+
+  // 2. Fallback: try legacy username
+  if (parsed.plain) {
+    const data = await ytApiGet('channels', { part: 'snippet', forUsername: parsed.plain }, apiKey);
+    if (data.items && data.items.length) return { id: data.items[0].id, title: data.items[0].snippet.title };
+  }
+
+  // 3. Fallback: if user pasted a 24-char UC... ID without /channel/
+  if (/^UC[\w-]{22}$/.test(parsed.plain)) {
+    const data = await ytApiGet('channels', { part: 'snippet', id: parsed.plain }, apiKey);
+    if (data.items && data.items.length) return { id: data.items[0].id, title: data.items[0].snippet.title };
+  }
+
+  throw new Error(`Could not find a YouTube channel for "${String(input).trim()}".`);
+}
+
+ipcMain.handle('yt-api-fetch-playlists', async (event, { apiKey, channel }) => {
+  const send = (payload) => {
+    try { event.sender.send('yt-api-progress', payload); } catch (e) { /* window closed */ }
+  };
+
+  try {
+    send({ stage: 'channel', message: 'Looking up channel...' });
+    const ch = await resolveYtChannel(channel, apiKey);
+
+    // 1. All playlists of the channel
+    const playlists = [];
+    let pageToken;
+    do {
+      send({ stage: 'playlists', message: `Fetching playlist list... (${playlists.length} so far)` });
+      const data = await ytApiGet('playlists', {
+        part: 'snippet,contentDetails,status',
+        channelId: ch.id,
+        maxResults: 50,
+        pageToken
+      }, apiKey);
+      for (const item of data.items || []) {
+        playlists.push({
+          id: item.id,
+          title: item.snippet.title,
+          description: item.snippet.description || '',
+          createdAt: item.snippet.publishedAt || '',
+          privacy: (item.status && item.status.privacyStatus) || 'public',
+          itemCount: item.contentDetails ? item.contentDetails.itemCount : 0,
+          videoIds: [],
+          addedAt: []
+        });
+      }
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+
+    // 2. Videos of every playlist
+    for (let i = 0; i < playlists.length; i++) {
+      const pl = playlists[i];
+      let token;
+      do {
+        send({
+          stage: 'videos',
+          message: `Fetching "${pl.title}"`,
+          current: i,
+          total: playlists.length
+        });
+        const data = await ytApiGet('playlistItems', {
+          part: 'snippet',
+          playlistId: pl.id,
+          maxResults: 50,
+          pageToken: token
+        }, apiKey);
+        for (const it of data.items || []) {
+          const vid = it.snippet && it.snippet.resourceId && it.snippet.resourceId.videoId;
+          if (vid) {
+            pl.videoIds.push(vid);
+            pl.addedAt.push(it.snippet.publishedAt || '');
+          }
+        }
+        token = data.nextPageToken;
+      } while (token);
+    }
+
+    send({ stage: 'done', message: 'Done', current: playlists.length, total: playlists.length });
+    return { success: true, channelId: ch.id, channelTitle: ch.title, playlists };
+  } catch (err) {
+    console.error('[YT API] Error:', err);
+    return { success: false, error: err.message };
+  }
 });
