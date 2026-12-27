@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Search Songs</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="search.css">
+    <style id="columnRange"></style>
+</head>
+
+<body class="search-window">
+    <div class="search-bar">
+        <input type="text" id="songSearch" placeholder="Search songs..." spellcheck="false" autocomplete="off" autofocus>
+        <span id="searchStatus" role="status"></span>
+        <button id="saveBtn" class="primary-btn" disabled>Save</button>
+    </div>
+
+    <div id="songTable" role="table" aria-label="Songs">
+        <div id="songTableHead" role="row"></div>
+        <div id="songTableBody"></div>
+    </div>
+
+    <div class="search-player">
+        <span id="currentTime">0:00</span>
+        <input type="range" id="timeline" min="0" max="100" value="0" step="0.1" aria-label="Position">
+        <span id="duration">0:00</span>
+    </div>
+
+    <div id="choiceMenu" hidden>
+        <div id="choiceList" role="listbox"></div>
+        <input type="text" id="choiceCustom" placeholder="Other value..." spellcheck="false" autocomplete="off">
+    </div>
+
+    <dialog id="thumbnailDialog" aria-labelledby="thumbnailTitle">
+        <h2 id="thumbnailTitle"></h2>
+        <p id="thumbnailDrop" tabindex="-1"></p>
+        <button id="thumbnailBrowse">Browse...</button>
+        <input type="file" id="thumbnailFile" accept="image/*" hidden>
+    </dialog>
+
+    <dialog id="appMessageDialog" aria-labelledby="appMessageDialogTitle" aria-describedby="appMessageDialogText">
+        <form method="dialog">
+            <header class="modal-header">
+                <h2 id="appMessageDialogTitle"></h2>
+            </header>
+            <p id="appMessageDialogText" class="modal-body" tabindex="-1"></p>
+            <footer class="modal-footer">
+                <button id="appMessageDialogCancel" type="submit" value="cancel">Cancel</button>
+                <button id="appMessageDialogAlternate" type="submit" value="alternate" hidden></button>
+                <button id="appMessageDialogConfirm" class="primary-btn" type="submit" value="ok">OK</button>
+            </footer>
+        </form>
+    </dialog>
+    <script src="appDialogs.js"></script>
+    <script src="songUtils.js"></script>
+    <script src="search.js"></script>
+</body>
+
+</html>

@@ -15,7 +15,14 @@ const TAKEOUT_PLAYLIST_ID_HEADERS = ['ID seznama predvajanja', 'Playlist ID', 'I
 const TAKEOUT_PLAYLIST_TITLE_HEADERS = ['Naslov seznama predvajanja (izvirnik)', 'Naslov seznama predvajanja', 'Playlist Title', 'Title'];
 const TAKEOUT_VIDEO_ID_HEADERS = ['ID videoposnetka', 'Video ID', 'ID'];
 
-const DEFAULT_VIDEO_FILE_PREFIX = 'Videoposnetki seznama predvajanja ';
+// YouTube IDs are case-sensitive; use lowercase hex so even IDs differing
+// only in case are distinct on a case-insensitive Windows filesystem.
+const API_VIDEO_FILE = /^yt-playlist-id-((?:[0-9a-f]{2}){1,100})\.csv$/i;
+function apiPlaylistFilename(id) {
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) return null;
+    const hex = Array.from(id, char => char.charCodeAt(0).toString(16)).join('');
+    return `yt-playlist-id-${hex}.csv`;
+}
 const DEFAULT_MAIN_FILE_NAME = 'seznami predvajanja.csv';
 const DEFAULT_MAIN_HEADERS = [
     'ID seznama predvajanja',
@@ -106,8 +113,10 @@ class TakeoutManager {
 
     /** Strips the locale-specific filename prefix ("Videoposnetki seznama predvajanja ") */
     assignCleanNames(videos) {
+        const knownPrefix = /^(Videoposnetki seznama predvajanja|Playlist videos?|Videos?)\s+/i;
+        const hasKnownPrefix = videos.every(v => knownPrefix.test(v.name));
         let k = 0;
-        if (videos.length >= 2) {
+        if (!hasKnownPrefix && videos.length >= 2) {
             const split = videos.map(v => v.name.replace(/\.csv$/i, '').split(' '));
             while (split.every(t => t[k] !== undefined && t[k] === split[0][k])) k++;
         }
@@ -116,7 +125,7 @@ class TakeoutManager {
             if (videos.length >= 2 && k > 0) {
                 v.cleanName = stem.split(' ').slice(k).join(' ');
             } else {
-                v.cleanName = stem.replace(/^(Videoposnetki seznama predvajanja|Playlist videos?|Videos?)\s+/i, '');
+                v.cleanName = stem.replace(knownPrefix, '');
             }
         });
     }
@@ -135,20 +144,33 @@ class TakeoutManager {
      * @returns {Map<number, object>} row index -> video file object
      */
     matchRowsToFiles(headers, rows, videos) {
-        this.assignCleanNames(videos);
+        const identified = new Map();
+        const legacy = [];
+        for (const video of videos) {
+            if (API_VIDEO_FILE.test(video.name)) identified.set(video.name.toLowerCase(), video);
+            else legacy.push(video);
+        }
+        // ID-based files must never participate in title guessing, even when
+        // their original index row is missing or another row has the same title.
+        this.assignCleanNames(legacy);
         const { id, title } = this.columnIndexes(headers);
         const result = new Map();
 
         rows.forEach((row, ri) => {
             const plId = this.helper.cleanId(row[id] || '');
             if (!plId) return;
+            const exact = identified.get(apiPlaylistFilename(plId));
+            if (exact) {
+                result.set(ri, exact);
+                return;
+            }
             const plTitle = (title !== -1 && row[title]) ? row[title].trim() : `Playlist ${plId}`;
 
             let bestVf = null;
             let bestScore = -Infinity;
             let bestLenDiff = Infinity;
 
-            for (const vf of videos) {
+            for (const vf of legacy) {
                 if (!vf.cleanName) continue;
                 const score = this.nameMatchScore(plTitle, vf.cleanName);
                 // Allow at most 2 sanitized characters (each mismatch changes +1 to -1, i.e. -2 from length)
@@ -240,49 +262,33 @@ class TakeoutManager {
      * Takeout folder, so both paths share one merge implementation.
      */
     async sourceFromApi(apiResult) {
-        // Re-use the header / prefix conventions already present in the project folder
+        // Keep the installed CSV format but never derive filenames from titles.
         const existing = await this.analyzeFolder(this.dir);
-        let prefix = DEFAULT_VIDEO_FILE_PREFIX;
-        let videoHeaders = DEFAULT_VIDEO_HEADERS;
-        let mainHeaders = DEFAULT_MAIN_HEADERS;
-        if (existing) {
-            this.assignCleanNames(existing.videos);
-            const sample = existing.videos[0];
-            const stem = sample.name.replace(/\.csv$/i, '');
-            if (sample.cleanName && stem.endsWith(sample.cleanName)) {
-                prefix = stem.slice(0, stem.length - sample.cleanName.length);
-            }
-            videoHeaders = sample.headers;
-            mainHeaders = existing.main.headers;
-        }
-        const delimiter = existing ? existing.main.delimiter : ',';
+        const videoHeaders = existing?.videos[0].headers || DEFAULT_VIDEO_HEADERS;
+        const mainHeaders = existing?.main.headers || DEFAULT_MAIN_HEADERS;
+        const delimiter = existing?.main.delimiter || ',';
         const idIdx = this.columnIndexes(mainHeaders);
 
-        const usedNames = new Set();
+        const ids = new Set();
         const rows = [];
         const videos = [];
 
         for (const pl of apiResult.playlists) {
-            if (!pl.videoIds) continue;
-
-            let base = this.helper.cleanFilename(pl.title).slice(0, 120);
-            let title = pl.title;
-            let n = 2;
-            while (usedNames.has(base.toLowerCase())) {
-                base = `${this.helper.cleanFilename(pl.title).slice(0, 110)} (${n})`;
-                title = `${pl.title} (${n})`;
-                n++;
+            const id = typeof pl?.id === 'string' ? pl.id : '';
+            const name = apiPlaylistFilename(id);
+            if (!name || ids.has(id) || !Array.isArray(pl.videoIds)) {
+                throw new Error('YouTube returned an invalid, incomplete or duplicate playlist. Existing playlist files were not changed.');
             }
-            usedNames.add(base.toLowerCase());
+            ids.add(id);
 
             const row = new Array(mainHeaders.length).fill('');
-            row[idIdx.id] = pl.id;
-            if (idIdx.title !== -1) row[idIdx.title] = title;
+            row[idIdx.id] = id;
+            if (idIdx.title !== -1) row[idIdx.title] = pl.title;
             rows.push(row);
 
-            const videoRows = pl.videoIds.map((vid, i) => [vid, pl.addedAt[i] || '']);
+            const videoRows = pl.videoIds.map((vid, i) => [vid, pl.addedAt?.[i] || '']);
             videos.push({
-                name: `${prefix}${base}.csv`,
+                name,
                 content: this.buildCsv(videoHeaders, videoRows, delimiter, false),
                 headers: videoHeaders,
                 delimiter
@@ -298,6 +304,50 @@ class TakeoutManager {
     }
 
     /**
+     * Build and check the complete replacement before handing it to the filesystem
+     * transaction. In particular, do not treat an empty API channel as permission
+     * to clear a local Takeout backup.
+     */
+    async replaceSource(source) {
+        const { name, headers, rows, delimiter, hadBom } = source.main;
+        const { id } = this.columnIndexes(headers);
+        if (!rows.length || !source.videos.length) {
+            throw new Error('No playlists to replace with. Existing playlist files were not changed.');
+        }
+
+        const matches = this.matchRowsToFiles(headers, rows, source.videos);
+        const ids = new Set();
+        const files = [];
+        const names = new Set([name.toLowerCase()]);
+        for (const [index, row] of rows.entries()) {
+            const playlistId = id < 0 ? '' : this.helper.cleanId(row[id] || '');
+            const video = matches.get(index);
+            if (!playlistId || !video || ids.has(playlistId) || names.has(video.name.toLowerCase())) {
+                throw new Error('Some incoming playlists could not be matched to unique CSV files. Existing playlist files were not changed.');
+            }
+            const content = video.path ? await window.electronAPI.readFile(video.path) : video.content;
+            if (typeof content !== 'string' || !content.length) {
+                throw new Error(`Could not read "${video.name}". Existing playlist files were not changed.`);
+            }
+            const format = this.helper.detectCSVFormat(content);
+            if (format.headers.length !== 2 || !format.headers.some(h => TAKEOUT_VIDEO_ID_HEADERS.includes(h))) {
+                throw new Error(`Invalid playlist CSV "${video.name}". Existing playlist files were not changed.`);
+            }
+            ids.add(playlistId);
+            names.add(video.name.toLowerCase());
+            files.push({ name: video.name, content });
+        }
+        files.push({ name, content: this.buildCsv(headers, rows, delimiter, hadBom) });
+
+        const result = await window.electronAPI.replacePlaylistFiles(files);
+        if (!result?.success) throw new Error(result?.error || 'Could not replace the playlist files.');
+        return {
+            copied: rows.length, skipped: 0, removed: result.removed,
+            playlists: rows.length, dropped: 0, backupPath: result.backupPath
+        };
+    }
+
+    /**
      * Merges `source` into the project folder.
      * mode: 'replace'   - a) delete the old CSVs, copy the new ones
      *       'add'       - b) only add video files / playlists that are not present yet
@@ -305,28 +355,37 @@ class TakeoutManager {
      * Afterwards the main index lists exactly the playlists that have a video file.
      */
     async importSource(source, mode) {
+        if (mode === 'replace') return this.replaceSource(source);
         await window.electronAPI.ensureDir(this.dir);
-        const dest = (mode === 'replace') ? null : await this.analyzeFolder(this.dir);
+        const dest = await this.analyzeFolder(this.dir);
         const stats = { copied: 0, skipped: 0, removed: 0, playlists: 0, dropped: 0 };
 
         const srcMatches = this.matchRowsToFiles(source.main.headers, source.main.rows, source.videos);
         const dstMatches = dest ? this.matchRowsToFiles(dest.main.headers, dest.main.rows, dest.videos) : new Map();
 
         // ---- 1. video files
-        if (mode === 'replace') {
-            const names = await window.electronAPI.readDir(this.dir);
-            for (const n of names.filter(n => n.toLowerCase().endsWith('.csv'))) {
-                if (await window.electronAPI.deleteFile(`${this.dir}/${n}`)) stats.removed++;
-            }
-        }
-
         const existingNamesBefore = new Set((await window.electronAPI.readDir(this.dir)).map(n => n.toLowerCase()));
         const copiedFileNames = new Set();
+        const oldMatchedIds = new Set();
+        if (dest && source.fromApi) {
+            const idCol = this.columnIndexes(dest.main.headers).id;
+            for (const ri of dstMatches.keys()) {
+                oldMatchedIds.add(this.helper.cleanId(dest.main.rows[ri][idCol] || ''));
+            }
+        }
+        const sourceIdsByFile = new Map();
+        if (source.fromApi) {
+            const idCol = this.columnIndexes(source.main.headers).id;
+            for (const [ri, vf] of srcMatches) {
+                sourceIdsByFile.set(vf, this.helper.cleanId(source.main.rows[ri][idCol] || ''));
+            }
+        }
 
         for (const vf of source.videos) {
             const lowerName = vf.name.toLowerCase();
             const exists = existingNamesBefore.has(lowerName);
-            if (exists && mode === 'add') {
+            if (mode === 'add' && (source.fromApi
+                ? oldMatchedIds.has(sourceIdsByFile.get(vf)) : exists)) {
                 stats.skipped++;
                 continue;
             }
@@ -338,6 +397,8 @@ class TakeoutManager {
             if (ok) {
                 stats.copied++;
                 copiedFileNames.add(lowerName);
+            } else if (source.fromApi) {
+                throw new Error(`Could not update playlist file "${vf.name}".`);
             }
         }
 
@@ -350,7 +411,7 @@ class TakeoutManager {
 
         const candidateRows = [];
 
-        if (mode === 'replace' || !dest) {
+        if (!dest) {
             for (let ri = 0; ri < source.main.rows.length; ri++) {
                 if (!srcMatches.has(ri)) continue;
                 const mapped = this.remapRow(source.main.headers, source.main.rows[ri], headers);
@@ -364,8 +425,9 @@ class TakeoutManager {
                 const row = dest.main.rows[di];
                 const plId = this.helper.cleanId(row[idCol] || '');
                 if (!plId) continue;
-                existingIds.add(plId);
                 const vf = dstMatches.get(di);
+                if (source.fromApi && !vf) continue;
+                existingIds.add(plId);
                 if (vf) existingFiles.add(vf.name.toLowerCase());
                 candidateRows.push(row);
             }
@@ -423,7 +485,10 @@ class TakeoutManager {
         stats.playlists = finalRows.length;
         stats.dropped = candidateRows.length - finalRows.length;
 
-        await window.electronAPI.writeFile(`${this.dir}/${mainName}`, this.buildCsv(headers, finalRows, delimiter, bom));
+        const indexWritten = await window.electronAPI.writeFile(
+            `${this.dir}/${mainName}`, this.buildCsv(headers, finalRows, delimiter, bom)
+        );
+        if (!indexWritten) throw new Error('Could not write the playlist index.');
         return stats;
     }
 }

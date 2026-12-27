@@ -1470,7 +1470,8 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #retryUnavailableBtn,
 #startPermutationBtn,
 #createPermutationSubmitBtn,
-#ytCredsSaveBtn {
+#ytCredsSaveBtn,
+#saveBtn {
     background-color: #4CAF50 !important;
     /* Green */
     color: white !important;
@@ -1481,7 +1482,8 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #retryUnavailableBtn:hover,
 #startPermutationBtn:hover,
 #createPermutationSubmitBtn:hover,
-#ytCredsSaveBtn:hover {
+#ytCredsSaveBtn:hover,
+#saveBtn:not(:disabled):hover {
     background-color: #45a049 !important;
 }
 
@@ -1689,6 +1691,11 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 /* ================================================
    Task 2: Center Modal Popups
    ================================================ */
+
+/* Startup analysis must also appear above the open download controls. */
+#startupScanModal {
+    z-index: 1200;
+}
 
 /* Startup Scan Modal - Absolute Center */
 #startupScanModal .modal-content {
@@ -1942,4 +1949,62 @@ button {
 
 @keyframes api-spin {
     to { transform: rotate(360deg); }
+}
+
+/* Centered in-app notices. showModal() keeps the app and its other modals inert. */
+#appMessageDialog {
+    margin: auto;
+    width: min(440px, calc(100vw - 28px));
+    max-height: calc(100vh - 28px);
+    padding: 0;
+    overflow: hidden;
+    color: #e0e0e0;
+    background: #2b2b2b;
+    border: 1px solid #444;
+    border-radius: 8px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+    color-scheme: dark;
+}
+
+#appMessageDialog::backdrop {
+    background: rgb(0 0 0 / 50%);
+}
+
+#appMessageDialog form {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 30px);
+}
+
+#appMessageDialog .modal-header {
+    padding: 9px 12px;
+}
+
+#appMessageDialog .modal-body {
+    display: block;
+    padding: 12px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+#appMessageDialog .modal-footer {
+    justify-content: flex-end;
+    padding: 8px 12px;
+}
+
+#appMessageDialog .modal-footer button {
+    min-width: 62px;
+    padding: 5px 12px !important;
+}
+
+#appMessageDialog .modal-footer button[hidden] {
+    display: none;
+}
+
+#appMessageDialog .modal-footer button:focus-visible {
+    outline: 2px solid #82bfff;
+    outline-offset: 2px;
 }

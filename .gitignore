@@ -4,6 +4,9 @@ __pycache__/
 
 cookies.txt
 Config.json
+audio_channels.json
+Song Stats/
+.playlist-replace-*/
 ffmpeg_path.txt
 
 Previous Versions/
@@ -22,3 +25,6 @@ YouTube_Backup_Data/*
 
 a popravit.txt
 načrt za bodoče featurje.txt
+
+# Optional local Google Desktop client; never commit credentials.
+oauth_client.json

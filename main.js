@@ -1,8 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { replacePlaylistFiles } = require('./playlistTransaction');
+const { attachSearch } = require('./searchWindow');
 const { pathToFileURL } = require('url');
-const { execSync, spawn } = require('child_process');
+const { execFile, execSync, spawn } = require('child_process');
+const executeMediaTool = require('util').promisify(execFile);
 
 let mainWindow;
 
@@ -159,6 +162,7 @@ function createWindow() {
     }
   });
 
+  attachSearch(mainWindow, { icon: appIconPath });
   mainWindow.loadFile('index.html');
   // mainWindow.webContents.openDevTools();
 }
@@ -299,9 +303,12 @@ ipcMain.handle('resolve-lnk', async (event, lnkPath) => {
 
 ipcMain.handle('get-duration', async (event, filePath) => {
   try {
-    const command = `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${filePath}"`;
-    const duration = execSync(command, { encoding: 'utf8' }).trim();
-    return parseFloat(duration);
+    const { stdout } = await executeMediaTool('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration',
+      '-of', 'default=noprint_wrappers=1:nokey=1', '-i', filePath
+    ], { windowsHide: true });
+    const duration = Number.parseFloat(stdout.trim());
+    return Number.isFinite(duration) ? duration : null;
   } catch (err) {
     console.error('Error getting duration:', err);
     return null;
@@ -310,18 +317,13 @@ ipcMain.handle('get-duration', async (event, filePath) => {
 
 ipcMain.handle('get-audio-peak', async (event, filePath) => {
   try {
-    const command = `ffmpeg -i "${filePath}" -af "volumedetect" -vn -sn -dn -f null /dev/null 2>&1`;
-    // On Windows, /dev/null is NUL
-    const winCommand = `ffmpeg -i "${filePath}" -af "volumedetect" -vn -sn -dn -f null NUL 2>&1`;
-    const output = execSync(process.platform === 'win32' ? winCommand : command, { encoding: 'utf8' });
-    // Regex matches "max_volume: -10.5 dB" or "max_volume: - 10.5 dB" etc.
-    const match = output.match(/max_volume:\s*([\-\d.]+)\s*dB/i);
-    if (match) {
-      const db = parseFloat(match[1].replace(/\s/g, '')); // Remove internal spaces if any
-      // Convert dB to linear amplitude: 10^(db/20)
-      return Math.pow(10, db / 20);
-    }
-    return 1.0; // Default to no-op if logic fails
+    const { stderr } = await executeMediaTool('ffmpeg', [
+      '-hide_banner', '-nostdin', '-nostats', '-i', filePath,
+      '-af', 'volumedetect', '-vn', '-sn', '-dn', '-f', 'null', '-'
+    ], { windowsHide: true });
+    const match = stderr.match(/max_volume:\s*([-\d.]+)\s*dB/i);
+    if (match) return Math.pow(10, Number.parseFloat(match[1]) / 20);
+    return 1.0; // Default to no-op if no meaningful peak is available
   } catch (err) {
     console.error('Error getting audio peak:', err);
     return 1.0;
@@ -368,6 +370,15 @@ ipcMain.handle('read-playlists', async (event, playlistDirPath) => {
 // ============================================================
 // YouTube Backup IPC Handlers
 // ============================================================
+
+ipcMain.handle('replace-playlist-files', (_event, files) => {
+  try {
+    const dir = path.join(app.getAppPath(), 'seznami predvajanja');
+    return { success: true, ...replacePlaylistFiles(dir, files) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
 
 ipcMain.handle('write-file', async (event, { filePath, content }) => {
   try {
@@ -460,40 +471,40 @@ ipcMain.handle('spawn-yt-dlp', async (event, { videoId, outputPath, baseFilename
 
 ipcMain.handle('download-thumbnail', async (event, { videoId, outputPath, baseFilename }) => {
   const https = require('https');
+  const { pipeline } = require('stream/promises');
+  const urls = [
+    `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`,
+    `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
+  ];
+  const filePath = path.join(outputPath, `${baseFilename}.png`);
+  const partPath = `${filePath}.${require('crypto').randomUUID()}.part`;
+  let failure;
 
-  return new Promise((resolve) => {
-    const tryDownload = (url, fallbackUrl) => {
-      https.get(url, (response) => {
-        if (response.statusCode === 200) {
-          const filePath = path.join(outputPath, `${baseFilename}.png`);
-          const dir = path.dirname(filePath);
-          if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-          }
-          const file = fs.createWriteStream(filePath);
-          response.pipe(file);
-          file.on('finish', () => {
-            file.close();
-            resolve({ success: true, path: filePath });
-          });
-        } else if (fallbackUrl) {
-          tryDownload(fallbackUrl, null);
-        } else {
-          resolve({ success: false, error: `HTTP ${response.statusCode}` });
-        }
-      }).on('error', (err) => {
-        if (fallbackUrl) {
-          tryDownload(fallbackUrl, null);
-        } else {
-          resolve({ success: false, error: err.message });
-        }
+  try {
+    await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+  for (const url of urls) {
+    try {
+      const response = await new Promise((resolve, reject) => {
+        const request = https.get(url, resolve);
+        request.on('error', reject);
+        request.setTimeout(15000, () => request.destroy(new Error('Thumbnail request timed out')));
       });
-    };
-
-    const maxResUrl = `https://img.youtube.com/vi/${videoId}/maxresdefault.jpg`;
-    const hqUrl = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`;
-    tryDownload(maxResUrl, hqUrl);
-  });
+      if (response.statusCode !== 200) {
+        response.destroy();
+        throw new Error(`HTTP ${response.statusCode}`);
+      }
+      await pipeline(response, fs.createWriteStream(partPath, { flags: 'wx' }));
+      await fs.promises.rename(partPath, filePath);
+      return { success: true, path: filePath };
+    } catch (err) {
+      failure = err;
+      await fs.promises.rm(partPath, { force: true }).catch(() => {});
+    }
+  }
+  return { success: false, error: failure.message };
 });
 
 ipcMain.handle('get-video-info', async (event, videoId) => {
@@ -824,5 +835,181 @@ ipcMain.handle('yt-api-fetch-playlists', async (event, { apiKey, channel }) => {
   } catch (err) {
     console.error('[YT API] Error:', err);
     return { success: false, error: err.message };
+  }
+});
+
+// Read-only Google sign-in for the authenticated playlist import.
+const { readDesktopClient, authorizeDesktop, refreshDesktop, fetchOwnedPlaylists } = require('./youtubeOAuth');
+let oauthPlaylistRun = null;
+let chosenOauthClientFile = null;
+let youtubeReadOnlySession = null;
+let savedLoginLoaded = false;
+let savedYoutubeLogin = null;
+
+function isYtPlaylistSender(event) {
+  return !!mainWindow && !mainWindow.isDestroyed()
+    && event.sender === mainWindow.webContents && !event.senderFrame?.parent;
+}
+
+function activeYoutubeSession() {
+  if (youtubeReadOnlySession?.expiresAt > Date.now() + 15000) return youtubeReadOnlySession;
+  youtubeReadOnlySession = null;
+  return null;
+}
+
+function secureYoutubeStoreAvailable() {
+  return safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
+}
+
+function youtubeLoginPath() {
+  return path.join(app.getPath('userData'), 'youtube-readonly-login.enc');
+}
+
+function storedYoutubeLogin() {
+  if (!savedLoginLoaded) {
+    savedLoginLoaded = true;
+    try {
+      if (!secureYoutubeStoreAvailable()) return null;
+      const filename = youtubeLoginPath();
+      if (fs.statSync(filename).size > 128 * 1024) return null;
+      const record = JSON.parse(safeStorage.decryptString(fs.readFileSync(filename)));
+      if (record.version === 1 && typeof record.clientId === 'string'
+          && typeof record.clientFile === 'string' && typeof record.refreshToken === 'string'
+          && record.refreshToken) savedYoutubeLogin = record;
+    } catch { /* No readable grant for this Windows account. */ }
+  }
+  return savedYoutubeLogin;
+}
+
+function clearStoredYoutubeLogin() {
+  savedLoginLoaded = true;
+  savedYoutubeLogin = null;
+  try { fs.rmSync(youtubeLoginPath(), { force: true }); } catch { /* Do not hide the OAuth outcome. */ }
+}
+
+function persistYoutubeLogin(record) {
+  savedLoginLoaded = true;
+  savedYoutubeLogin = record;
+  if (!secureYoutubeStoreAvailable()) return false;
+  const filename = youtubeLoginPath();
+  const temp = filename + '.' + require('node:crypto').randomUUID() + '.tmp';
+  try {
+    fs.mkdirSync(path.dirname(filename), { recursive: true });
+    fs.writeFileSync(temp, safeStorage.encryptString(JSON.stringify(record)), { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, filename);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try { fs.rmSync(temp, { force: true }); } catch { /* File never contains plaintext. */ }
+  }
+}
+
+ipcMain.handle('yt-oauth-status', event =>
+  isYtPlaylistSender(event) && !!(activeYoutubeSession() || storedYoutubeLogin()));
+
+ipcMain.handle('yt-oauth-cancel', event => {
+  if (!oauthPlaylistRun || oauthPlaylistRun.sender !== event.sender) return false;
+  oauthPlaylistRun.controller.abort();
+  return true;
+});
+
+ipcMain.handle('yt-oauth-import', async (event, options) => {
+  if (!isYtPlaylistSender(event)) {
+    return { success: false, error: 'Open the Google sign-in from the main music player window.' };
+  }
+  if (oauthPlaylistRun) return { success: false, error: 'A Google playlist import is already running.' };
+
+  const controller = new AbortController();
+  const sender = event.sender;
+  const abortOnClose = () => controller.abort();
+  sender.once('destroyed', abortOnClose);
+  oauthPlaylistRun = { controller, sender };
+  const send = payload => {
+    if (!sender.isDestroyed() && !controller.signal.aborted) sender.send('yt-api-progress', payload);
+  };
+  const apiOptions = { signal: controller.signal, send };
+  try {
+    const chooseClientFile = options?.chooseClient === true;
+    const signInOnly = options?.signInOnly === true;
+    if (!signInOnly) {
+      const session = activeYoutubeSession();
+      if (session) {
+        try {
+          return await fetchOwnedPlaylists(session.accessToken, apiOptions);
+        } catch (error) {
+          if (error.code !== 'OAUTH_UNAUTHORIZED') throw error;
+          youtubeReadOnlySession = null;
+        }
+      }
+      const saved = storedYoutubeLogin();
+      if (saved) {
+        send({ stage: 'oauth-refresh', message: 'Restoring your Google sign-in...' });
+        const client = await readDesktopClient(saved.clientFile);
+        if (client.clientId !== saved.clientId) {
+          clearStoredYoutubeLogin();
+          throw new Error('The saved Google client has changed. Sign in again.');
+        }
+        const refreshed = await refreshDesktop(client, saved.refreshToken, apiOptions);
+        youtubeReadOnlySession = refreshed;
+        if (refreshed.refreshToken && refreshed.refreshToken !== saved.refreshToken) {
+          persistYoutubeLogin({ ...saved, refreshToken: refreshed.refreshToken });
+        }
+        return await fetchOwnedPlaylists(refreshed.accessToken, apiOptions);
+      }
+      return { success: false, error: 'Your Google sign-in expired. Open Update Playlists Data and sign in again.' };
+    }
+
+    let file = chooseClientFile ? null : chosenOauthClientFile || storedYoutubeLogin()?.clientFile;
+    if (!file && !chooseClientFile) {
+      // Reuse the Desktop client file, never the sorter’s privileged token.
+      file = [
+        path.join(__dirname, '..', 'Youtube Pro Extension', 'secrets', 'oauth_client.json'),
+        path.join(__dirname, 'oauth_client.json')
+      ].find(candidate => fs.existsSync(candidate));
+    }
+    if (!file) {
+      send({ stage: 'oauth-file', message: 'Select a Google OAuth Desktop app JSON file.' });
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose Google OAuth Desktop client JSON',
+        properties: ['openFile'],
+        filters: [{ name: 'OAuth client JSON', extensions: ['json'] }]
+      });
+      if (result.canceled || controller.signal.aborted) return { success: false, cancelled: true };
+      file = result.filePaths[0];
+    }
+    const client = await readDesktopClient(file);
+    chosenOauthClientFile = file;
+    if (controller.signal.aborted) return { success: false, cancelled: true };
+    send({ stage: 'oauth', message: 'Choose your YouTube account in your browser and approve read-only access.' });
+    const newSession = await authorizeDesktop(client, {
+      signal: controller.signal, openBrowser: url => shell.openExternal(url)
+    });
+    if (controller.signal.aborted) return { success: false, cancelled: true };
+
+    // Save the sign-in independently: a playlist/API/write failure is not a logout.
+    youtubeReadOnlySession = newSession;
+    clearStoredYoutubeLogin();
+    const remembered = newSession.refreshToken && persistYoutubeLogin({
+      version: 1, clientId: client.clientId, clientFile: file, refreshToken: newSession.refreshToken
+    });
+    return {
+      success: true,
+      sessionWarning: remembered ? '' : 'This sign-in works for now, but could not be saved for the next app launch.'
+    };
+  } catch (error) {
+    if (error.code === 'OAUTH_UNAUTHORIZED' || error.code === 'OAUTH_REVOKED' || error.code === 'ENOENT') {
+      youtubeReadOnlySession = null;
+      if (error.code !== 'OAUTH_UNAUTHORIZED' || storedYoutubeLogin()) clearStoredYoutubeLogin();
+      if (error.code === 'ENOENT') chosenOauthClientFile = null;
+    }
+    if (controller.signal.aborted || error.code === 'OAUTH_CANCELLED') return { success: false, cancelled: true };
+    const message = error.code === 'ENOENT' || error.code === 'EACCES'
+      ? 'Could not open the OAuth client file. Choose a Google OAuth Desktop app JSON file and try again.'
+      : (error.message || 'Google playlist import failed.');
+    return { success: false, error: message };
+  } finally {
+    sender.removeListener('destroyed', abortOnClose);
+    oauthPlaylistRun = null;
   }
 });

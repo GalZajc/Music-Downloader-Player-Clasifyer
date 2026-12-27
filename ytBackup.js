@@ -535,14 +535,17 @@ class YTBackup {
     async checkExistingAudio(videoList, audioDir, thumbnailDir) {
         const videoIdPattern = /(?:-|\()([a-zA-Z0-9_-]{11})\)?\.(mp3|wav|flac|m4a|ogg|webm|aac|opus)$/i;
         const thumbIdPattern = /(?:-|\()([a-zA-Z0-9_-]{11})\)?\.(png|jpg|jpeg|webp|bmp)$/i;
-        const existingAudioIds = new Set();
+        const existingAudioFiles = new Map();
         const existingThumbIds = new Set();
 
         try {
             const files = await window.electronAPI.readDirRecursive(audioDir);
             for (const filePath of files) {
                 const match = filePath.match(videoIdPattern);
-                if (match) existingAudioIds.add(match[1]);
+                if (match) {
+                    const base = filePath.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+                    if (!existingAudioFiles.has(match[1])) existingAudioFiles.set(match[1], base);
+                }
             }
         } catch (e) {
             console.error('Error checking existing audio:', e);
@@ -560,11 +563,12 @@ class YTBackup {
 
         const result = {};
         for (const videoId of videoList) {
-            const hasAudio = existingAudioIds.has(videoId);
+            const hasAudio = existingAudioFiles.has(videoId);
             const hasThumb = existingThumbIds.has(videoId);
             result[videoId] = {
                 audio_exists: hasAudio && hasThumb,
                 has_audio: hasAudio,
+                audio_base_filename: existingAudioFiles.get(videoId),
                 has_thumbnail: hasThumb
             };
         }
@@ -601,7 +605,13 @@ class YTBackup {
         return this.manuallyDeleted;
     }
 
-    async downloadVideoAndThumb(videoId, audioDir, thumbnailDir, progressStats = null) {
+    async downloadVideoAndThumb(videoId, audioDir, thumbnailDir, progressStats = null, previous = null) {
+        // If only the thumbnail failed, do not redownload a completed audio file.
+        if (previous?.audio && previous.baseFilename) {
+            const thumb = await window.electronAPI.downloadThumbnail(videoId, thumbnailDir, previous.baseFilename);
+            return { ...previous, thumbnail: thumb.success, errors: thumb.success ? [] : [thumb.error] };
+        }
+
         const info = await window.electronAPI.getVideoInfo(videoId);
         if (!info.success) {
             console.log(`[YTBackup] getVideoInfo FAILED for ${videoId}. Raw error:`, info.error);
@@ -609,7 +619,8 @@ class YTBackup {
             return {
                 error: ageRestricted ? 'Age Restricted - cookies.txt required' : 'Video unavailable',
                 video_id: videoId,
-                raw_error: info.error
+                raw_error: info.error,
+                needsCookies: ageRestricted
             };
         }
 
@@ -624,7 +635,7 @@ class YTBackup {
 
         const baseFilename = `${cleanedTitle}-(${videoId})`;
 
-        const result = { video_id: videoId, audio: false, thumbnail: false, errors: [] };
+        const result = { video_id: videoId, baseFilename, audio: false, thumbnail: false, errors: [] };
 
         this.updateProgress(`Downloading: ${cleanedTitle}`);
         const audioResult = await window.electronAPI.spawnYtDlp(videoId, audioDir, baseFilename);
@@ -632,9 +643,13 @@ class YTBackup {
         if (!audioResult.success) result.errors.push(`Audio: ${audioResult.error}`);
 
         if (result.audio) {
-            const thumbResult = await window.electronAPI.downloadThumbnail(videoId, thumbnailDir, baseFilename);
-            result.thumbnail = thumbResult.success;
-            if (!thumbResult.success) result.errors.push(`Thumbnail: ${thumbResult.error}`);
+            try {
+                const thumbResult = await window.electronAPI.downloadThumbnail(videoId, thumbnailDir, baseFilename);
+                result.thumbnail = thumbResult.success;
+                if (!thumbResult.success) result.errors.push(`Thumbnail: ${thumbResult.error}`);
+            } catch (error) {
+                result.errors.push(`Thumbnail: ${error.message}`);
+            }
         }
 
         return result;
@@ -881,7 +896,7 @@ class YTBackup {
             }
         }
 
-        if (foundCount === 0) alert('Video not found in any currently loaded local playlist backup.');
+        if (foundCount === 0) window.appDialogs.alert('Video not found in any currently loaded local playlist backup.');
     }
 
     async generatePlaylistData(selectedPlaylists, audioDir) {
@@ -898,14 +913,18 @@ class YTBackup {
         return playlistData;
     }
 
-    async startDownload(selectedPlaylists, outputFolder, isRetry = false) {
-        const audioDir = `${outputFolder}/Audio`;
+    async startDownload(selectedPlaylists, outputFolder, isRetry = false, audioDir = `${outputFolder}/Audio`) {
+        if (this.isDownloading) return { error: 'A download is already running.' };
+        this.isDownloading = true;
+        this.stopRequested = false;
+        this.cookieNoticeShown = false;
         const thumbnailDir = `${outputFolder}/Thumbnails`;
         this.downloadedInSession = 0; // Reset session count at start
 
         let completed = 0;
         let failed = 0;
         let skipped = 0;
+        const downloadedAudioIds = [];
 
         try {
             if (!isRetry) {
@@ -962,16 +981,24 @@ class YTBackup {
                 this.updateProgress(`All songs already downloaded or skipped (${skipped} total).`);
                 if (this.onProgressBar) this.onProgressBar(0, 0, 0, '');
                 if (!isRetry && !Array.isArray(selectedPlaylists)) {
-                    await this.generatePlaylistData(selectedPlaylists, audioDir);
+                    await this.generatePlaylistData(Object.keys(this.playlists).length ? this.playlists : selectedPlaylists, audioDir);
                 }
                 return { completed: 0, failed: 0, skipped };
             }
 
             if (this.onProgressBar) this.onProgressBar(0, 0, toDownload.length, '');
 
-            for (let i = 0; i < toDownload.length; i++) {
-                // Check session limit
-                const maxDls = parseInt(document.getElementById('maxDownloads')?.value || 1000);
+            const maxDls = parseInt(document.getElementById('maxDownloads')?.value || 1000, 10);
+            const delay = parseFloat(this.settings.delay_between_downloads ?? 2);
+            const waitForNextAttempt = async () => {
+                let remaining = delay * 1000;
+                while (remaining > 0 && !this.stopRequested) {
+                    const step = Math.min(remaining, 100);
+                    await new Promise(resolve => setTimeout(resolve, step));
+                    remaining -= step;
+                }
+            };
+            for (let i = 0; i < toDownload.length && !this.stopRequested; i++) {
                 if (this.downloadedInSession >= maxDls) {
                     this.updateProgress(`Stopping: Session limit of ${maxDls} downloads reached.`);
                     break;
@@ -979,36 +1006,54 @@ class YTBackup {
 
                 const vid = toDownload[i];
                 const isRestoring = this.manuallyDeleted.has(vid);
+                const progress = { completed, failed, total: toDownload.length };
+                const existing = existingInfo[vid];
+                const repairingThumbnail = isRetry && existing?.has_audio && !existing.has_thumbnail && existing.audio_base_filename;
+                let result = repairingThumbnail ? { audio: true, baseFilename: existing.audio_base_filename } : null;
+                if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, 'Fetching info...');
 
-                // Report current title *before* download starts so it appears in the progress line immediately
-                if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, this.currentTitle || "Fetching info...");
-
-                const result = await this.downloadVideoAndThumb(vid, audioDir, thumbnailDir, { completed, failed, total: toDownload.length });
-
-                if (result.audio && result.thumbnail) {
-                    completed++;
-                    this.downloadedInSession++; // Increment session count
-                    this.previousDownloads.add(vid);
-                    if (isRestoring) this.manuallyDeleted.delete(vid);
-                    if (isRetry) this.unavailableVideos.delete(vid);
-                } else {
-                    failed++;
-                    if (isRestoring) {
-                        this.previousDownloads.delete(vid);
-                        this.manuallyDeleted.delete(vid);
-                        this.unavailableVideos.add(vid);
-                    } else if (!isRetry) {
-                        this.unavailableVideos.add(vid);
+                // Retry only this batch's failures, with up to three extra attempts.
+                for (let attempt = 0; attempt <= 3 && !this.stopRequested; attempt++) {
+                    if (attempt > 0) {
+                        this.updateProgress(`Retrying (${attempt}/3): ${this.currentTitle || vid}`);
+                        await waitForNextAttempt();
+                        if (this.stopRequested) break;
+                    }
+                    try {
+                        result = await this.downloadVideoAndThumb(vid, audioDir, thumbnailDir, progress, result);
+                    } catch (error) {
+                        result = { ...result, error: error.message };
+                    }
+                    if (result.audio && result.thumbnail) break;
+                    if (result.needsCookies) {
+                        if (attempt === 3 || this.stopRequested || !(await this.waitForCookies(vid))) break;
                     }
                 }
 
-                this.updateProgress(`Progress: ${completed + failed}/${toDownload.length} (Success: ${completed}, Failed: ${failed})`);
-                // Clear currentTitle after reporting so it doesn't linger for the next song before it starts
-                if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, this.currentTitle);
-                this.currentTitle = "";
+                if (result?.audio) {
+                    downloadedAudioIds.push(vid);
+                    if (!repairingThumbnail) this.downloadedInSession++;
+                    this.previousDownloads.add(vid);
+                    if (isRestoring) this.manuallyDeleted.delete(vid);
+                }
 
-                const delay = parseFloat(this.settings.delay_between_downloads || 2);
-                if (delay > 0 && i < toDownload.length - 1) await new Promise(r => setTimeout(r, delay * 1000));
+                if (result?.audio && result.thumbnail) {
+                    completed++;
+                    this.unavailableVideos.delete(vid);
+                } else if (!this.stopRequested) {
+                    failed++;
+                    if (isRestoring && !result?.audio) {
+                        this.previousDownloads.delete(vid);
+                        this.manuallyDeleted.delete(vid);
+                    }
+                    this.unavailableVideos.add(vid);
+                }
+
+                this.updateProgress(`Progress: ${completed + failed}/${toDownload.length} (Success: ${completed}, Failed: ${failed})`);
+                if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, this.currentTitle);
+                this.currentTitle = '';
+
+                if (i < toDownload.length - 1) await waitForNextAttempt();
             }
 
             await this.saveTrackingData(this.previousDownloads, this.previousDownloadsFile);
@@ -1017,14 +1062,44 @@ class YTBackup {
             await this.saveTrackingData(this.ignoredVideos, this.ignoredVideosFile);
 
             if (!isRetry && !Array.isArray(selectedPlaylists)) {
-                await this.generatePlaylistData(selectedPlaylists, audioDir);
+                await this.generatePlaylistData(Object.keys(this.playlists).length ? this.playlists : selectedPlaylists, audioDir);
             }
 
-            return { completed, failed, skipped };
+            return { completed, failed, skipped, downloadedAudioIds, stopped: this.stopRequested };
         } catch (e) {
             console.error('Download error:', e);
-            return { completed, failed, skipped, error: e.message };
+            return { completed, failed, skipped, downloadedAudioIds, error: e.message };
+        } finally {
+            this.isDownloading = false;
         }
+    }
+
+    stopDownload() {
+        this.stopRequested = true;
+        this.finishCookiePrompt(false);
+    }
+
+    async waitForCookies(videoId) {
+        const modal = document.getElementById('cookieModal');
+        if (!modal || this.cookieNoticeShown) return false;
+        this.cookieNoticeShown = true;
+
+        return new Promise(resolve => {
+            this.pauseRequested = true;
+            this.resolveCookiePrompt = resolve;
+            this.updateProgress('Waiting for YouTube cookies...');
+            this.showCookieModal(videoId);
+        });
+    }
+
+    finishCookiePrompt(uploaded) {
+        const resolve = this.resolveCookiePrompt;
+        if (!resolve) return;
+        this.resolveCookiePrompt = null;
+        this.pauseRequested = false;
+        const modal = document.getElementById('cookieModal');
+        if (modal) modal.style.display = 'none';
+        resolve(uploaded);
     }
 
     showCookieModal(videoId) {
@@ -1039,13 +1114,6 @@ class YTBackup {
             if (chromeLink) chromeLink.href = 'https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc';
             if (firefoxLink) firefoxLink.href = 'https://addons.mozilla.org/en-US/firefox/addon/get-cookies-txt-locally/';
 
-            // Listen for upload completion to auto-resume
-            const onUpload = () => {
-                modal.style.display = 'none';
-                this.resume();
-                window.removeEventListener('cookies-uploaded', onUpload);
-            };
-            window.addEventListener('cookies-uploaded', onUpload);
         }
     }
 
@@ -1179,14 +1247,7 @@ class YTBackup {
             'login required'
         ];
 
-        const isAgeRestricted = ageKeywords.some(kw => rawError.includes(kw));
-
-        if (isAgeRestricted) {
-            console.warn(`[YTBackup] CRITICAL: Age restriction detected for ${videoId}. Opening modal...`);
-            this.showCookieModal(videoId);
-            this.pause();
-        }
-        return isAgeRestricted;
+        return ageKeywords.some(kw => rawError.includes(kw));
     }
 }
 

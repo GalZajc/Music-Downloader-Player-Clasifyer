@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getDuration: (filePath) => ipcRenderer.invoke('get-duration', filePath),
     getAudioPeak: (filePath) => ipcRenderer.invoke('get-audio-peak', filePath),
     // YouTube Backup APIs
+    replacePlaylistFiles: (files) => ipcRenderer.invoke('replace-playlist-files', files),
     writeFile: (filePath, content) => ipcRenderer.invoke('write-file', { filePath, content }),
     readDirRecursive: (dirPath) => ipcRenderer.invoke('read-dir-recursive', dirPath),
     deleteFile: (filePath) => ipcRenderer.invoke('delete-file', filePath),
@@ -33,8 +34,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
     copyFile: (src, dest, overwrite) => ipcRenderer.invoke('copy-file', { src, dest, overwrite }),
     copyIntoDir: (src, dir) => ipcRenderer.invoke('copy-into-dir', { src, dir }),
     selectFileInDir: (options) => ipcRenderer.invoke('select-file-in-dir', options),
+    // Search window
+    notifySearch: (type, payload) => ipcRenderer.send('search-notify', { type, payload }),
+    onSearchRequest: (handler) => ipcRenderer.on('search-request', async (event, { id, type, payload }) => {
+        let reply;
+        try {
+            reply = { id, result: await handler(type, payload) };
+        } catch (error) {
+            reply = { id, error: error.message };
+        }
+        if (id) ipcRenderer.send('search-reply', reply); // player commands expect no answer
+    }),
     // YouTube Data API
     fetchYtPlaylists: (apiKey, channel) => ipcRenderer.invoke('yt-api-fetch-playlists', { apiKey, channel }),
+    isYtPlaylistSignedIn: () => ipcRenderer.invoke('yt-oauth-status'),
+    signInYtPlaylistsWithGoogle: (chooseClient = false) => ipcRenderer.invoke('yt-oauth-import', { signInOnly: true, chooseClient }),
+    fetchYtPlaylistsWithGoogle: () => ipcRenderer.invoke('yt-oauth-import'),
+    cancelYtPlaylistSignIn: () => ipcRenderer.invoke('yt-oauth-cancel'),
     onYtApiProgress: (callback) => {
         const handler = (event, payload) => callback(payload);
         ipcRenderer.on('yt-api-progress', handler);

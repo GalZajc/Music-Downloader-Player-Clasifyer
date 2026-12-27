@@ -342,7 +342,9 @@
                     <div class="backup-buttons">
                         <button id="startDownloadBtn" class="primary-btn"><span class="arrow-icon">🡇</span> Start
                             Download</button>
-                        <button id="generateLinksOnlyBtn">🔗 Update Playlists Data</button>
+                        <button id="stopBackupDownloadBtn" hidden title="Finish the current attempt, then stop">Stop after current attempt</button>
+                        <button id="generateLinksOnlyBtn" title="Update playlists with an API key (public playlists only)">🔗 Update Playlists Data</button>
+                        <button id="cancelGooglePlaylistImportBtn" hidden>Cancel Google sign-in / import</button>
                     </div>
                     <div class="backup-settings-row">
                         <div class="backup-limit-section">
@@ -499,11 +501,15 @@
                 <div id="importModeApiBar" style="display: flex; gap: 8px;">
                     <button id="importModeChangeProfileBtn">👤 Change YouTube profile</button>
                     <button id="importModeChangeKeyBtn">🔑 Change API key</button>
+                    <button id="googlePlaylistImportBtn" title="Import public, unlisted and private playlists">Sign in with Google</button>
                 </div>
                 <div id="importModeApiInfo" style="display: none; font-size: 11px; color: #aaa;"></div>
                 <p id="importModeDescription" style="line-height: 1.4; margin: 4px 0;"></p>
+                <div id="importModeGoogleOptions" hidden>
+                    <button id="importModeChooseGoogleClient" type="button">Sign in with a different OAuth client…</button>
+                </div>
                 <div style="display: flex; flex-direction: column; gap: 8px;">
-                    <button id="importModeReplaceBtn" class="import-mode-btn"><b>a)</b> Delete the old playlist files and copy in the new ones</button>
+                    <button id="importModeReplaceBtn" class="import-mode-btn"><b>a)</b> Replace the active playlists and keep a backup</button>
                     <button id="importModeAddBtn" class="import-mode-btn"><b>b)</b> Only add files that are not there yet</button>
                     <button id="importModeOverwriteBtn" class="import-mode-btn"><b>c)</b> Add missing files and replace existing ones with the new versions</button>
                 </div>
@@ -526,7 +532,7 @@
             <div class="modal-body" style="overflow: auto; gap: 8px;">
                 <p style="font-size: 11px; color: #aaa; line-height: 1.4;">
                     Enter a YouTube Data API v3 key and the channel whose playlists should be loaded. Both are
-                    remembered. Note: with an API key only <b>public</b> playlists are visible (private ones still need Takeout).
+                    remembered. This method only shows <b>public</b> playlists. For private or unlisted playlists, sign in with Google below.
                 </p>
                 <label for="ytCredsKeyInput" style="font-size: 11px;">API key</label>
                 <input type="text" id="ytCredsKeyInput" class="dark-input" spellcheck="false" autocomplete="off">
@@ -537,11 +543,28 @@
             <div class="modal-footer">
                 <a href="#" id="ytCredsHelpLink" style="font-size: 11px; color: #00aaff; align-self: center;">How do I get an API key?</a>
                 <span style="flex: 1;"></span>
+                <button id="ytCredsGoogleBtn" type="button">Sign in with Google</button>
                 <button id="ytCredsSaveBtn" class="primary-btn">Save</button>
                 <button id="ytCredsCancelBtn">Cancel</button>
             </div>
         </div>
     </div>
+    <!-- In-app notices stay above other dialogs and use the same dark theme. -->
+    <dialog id="appMessageDialog" aria-labelledby="appMessageDialogTitle" aria-describedby="appMessageDialogText">
+        <form method="dialog">
+            <header class="modal-header">
+                <h2 id="appMessageDialogTitle"></h2>
+            </header>
+            <p id="appMessageDialogText" class="modal-body" tabindex="-1"></p>
+            <footer class="modal-footer">
+                <button id="appMessageDialogCancel" type="submit" value="cancel">Cancel</button>
+                <button id="appMessageDialogAlternate" type="submit" value="alternate" hidden></button>
+                <button id="appMessageDialogConfirm" class="primary-btn" type="submit" value="ok">OK</button>
+            </footer>
+        </form>
+    </dialog>
+    <script src="appDialogs.js"></script>
+    <script src="songUtils.js"></script>
     <script src="ytBackup.js"></script>
     <script src="takeoutManager.js"></script>
     <script src="app.js"></script>
