@@ -50,7 +50,13 @@
         return colors;
     }
 
-    const songUtils = Object.freeze({ applyShades, bidirectionalMatch, formatTime, isThumbnail, releaseFocusAfterClick });
+    /** Moves a timeline to `percent`; styles.css draws the played part from --played. */
+    function showPosition(timeline, percent) {
+        timeline.value = percent;
+        timeline.style.setProperty('--played', `${timeline.value}%`);
+    }
+
+    const songUtils = Object.freeze({ applyShades, bidirectionalMatch, formatTime, isThumbnail, releaseFocusAfterClick, showPosition });
     if (typeof module !== 'undefined') module.exports = songUtils;
     else window.songUtils = songUtils;
 })();

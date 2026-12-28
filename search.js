@@ -15,7 +15,7 @@
     const collator = new Intl.Collator(undefined, { numeric: true });
 
     const api = window.searchAPI;
-    const { bidirectionalMatch, formatTime } = window.songUtils;
+    const { bidirectionalMatch, formatTime, showPosition } = window.songUtils;
     const $ = id => document.getElementById(id);
     const table = $('songTable');
     const head = $('songTableHead');
@@ -570,7 +570,7 @@
         table.classList.toggle('sounding', state.playing);
         $('duration').textContent = formatTime(state.duration);
         if (!dragging) {
-            timeline.value = state.duration ? state.time / state.duration * 100 : 0;
+            showPosition(timeline, state.duration ? state.time / state.duration * 100 : 0);
             $('currentTime').textContent = formatTime(state.time);
         }
         if (changed) rendered.forEach(element => element.classList.toggle('playing', element.song.id === state.id));
@@ -578,7 +578,8 @@
 
     timeline.addEventListener('pointerdown', () => { dragging = true; });
     timeline.addEventListener('input', () => {
-        if (!player.duration) return;
+        if (!player.duration) return showPosition(timeline, 0);
+        showPosition(timeline, timeline.value);
         const time = timeline.value / 100 * player.duration;
         $('currentTime').textContent = formatTime(time);
         api.player('seek', time);

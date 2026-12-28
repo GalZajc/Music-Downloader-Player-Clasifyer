@@ -143,11 +143,29 @@ body {
 
 /* The same in the search window */
 #timeline {
+    --dot: 10px;
+    --line: 4px;
     flex: 1;
-    height: 4px;
+    height: 14px; /* easy to hit */
+    margin: 0;
+    appearance: none;
+    background: none;
     cursor: pointer;
-    accent-color: var(--blue);
-    color-scheme: dark;
+}
+
+#timeline::-webkit-slider-runnable-track {
+    height: var(--line);
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--blue) var(--played, 0%), rgb(128 128 128 / 45%) 0);
+}
+
+#timeline::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--dot);
+    height: var(--dot);
+    margin-top: calc((var(--line) - var(--dot)) / 2);
+    border-radius: 50%;
+    background: var(--blue);
 }
 
 /* Control Section */
@@ -414,8 +432,25 @@ button:active {
 
 /* Specific width for Backup Modal (Download Music) - "In between" size */
 #backupModal .modal-content {
-    width: min(750px, 100vw);
+    width: min(750px, 100vw - 40px); /* always a little narrower than the window */
     min-width: 0;
+}
+
+/* The buttons stay in one row; app.js hides their text when it does not fit */
+#backupModal h2 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.header-buttons button:not(#browseTakeoutBtn) span {
+    margin-left: 4px;
+}
+
+.header-buttons[data-icons="red"] button:not(#browseTakeoutBtn) span,
+.header-buttons[data-icons="all"] button span {
+    display: none;
 }
 
 .modal-header {
@@ -471,11 +506,10 @@ button:active {
 
 .header-buttons {
     display: flex;
-    flex: 1;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    flex: none;
     gap: 5px;
-    margin: 0 8px;
+    margin: 0 8px 0 auto;
+    white-space: nowrap;
 }
 
 .filter-options {
@@ -842,7 +876,8 @@ button:active {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 5px;
+    flex-wrap: wrap; /* in a narrow window the two numbers go below the buttons */
+    gap: 5px 10px;
     margin: 0;
     padding: 0;
 }
@@ -860,11 +895,9 @@ button:active {
 
 .backup-settings-row {
     display: flex;
-    gap: 15px;
+    gap: 10px;
     align-items: center;
     padding: 0;
-    margin-top: 6px !important;
-    /* Fixed small gap */
 }
 
 .backup-limit-section,
@@ -914,7 +947,7 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 }
 
 .dark-input-small {
-    width: 65px !important;
+    width: 50px !important;
     text-align: center;
     margin: 0;
 }
@@ -1378,6 +1411,7 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 /* Backup playlist search and sort (match existing styles) */
 #backupPlaylistSearch,
 #backupPlaylistSortSelect {
+    max-width: 30vw; /* leaves room for the search */
     background-color: #2a2a2a;
     color: #e0e0e0;
     border: 1px solid #555;
@@ -1692,19 +1726,19 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 /* Startup Scan Modal - Absolute Center */
 #startupScanModal .modal-content {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    margin: 0;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
 }
 
 /* Permutation Modal - Absolute Center */
 #permutationModal .modal-content {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    margin: 0;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto; /* a transform could end between two pixels and blur the text */
 }
 
 /* Selector Modals - 98% height (1% margin top/bottom) */
@@ -2457,6 +2491,13 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
 
 #smartPanel #smartScript {
     font-family: Consolas, monospace;
+}
+
+#smartPanel label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: max-content;
 }
 
 .smart-buttons {

@@ -214,7 +214,12 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     const bar = await page.locator('#timeline').boundingBox();
     await page.mouse.click(bar.x + bar.width / 2, bar.y + bar.height / 2);
     await mainReaches(() => Math.abs(document.getElementById('audioPlayer').currentTime - 3) < 0.3);
-    assert.ok(Math.abs(await main.evaluate(() => document.getElementById('timeline').value) - 50) < 5);
+    for (const window of [main, page]) { // the coloured part ends at the dot
+        await window.waitForFunction(() => {
+            const { value, style } = document.getElementById('timeline');
+            return Math.abs(value - 50) < 5 && Math.abs(parseFloat(style.getPropertyValue('--played')) - value) < 0.01;
+        });
+    }
     await page.locator('#songSearch').click();
     await page.keyboard.press('Space');
     assert.equal(await isPaused(), true);
@@ -693,9 +698,6 @@ test('Look of the window, fitting the height and the settings behind them', { ti
     const [search] = await Promise.all([electron.waitForEvent('window'), page.keyboard.press('Control+f')]);
     await search.locator('.song-row').first().waitFor();
     assert.equal(await search.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(230, 230, 230)');
-    const accents = [];
-    for (const window of [page, search]) accents.push(await window.evaluate(() => getComputedStyle(document.getElementById('timeline')).accentColor));
-    assert.equal(accents[0], accents[1]);
     await shot(search, 'search');
     await search.close();
     await settings(async () => {
@@ -722,11 +724,36 @@ test('Look of the window, fitting the height and the settings behind them', { ti
 
     await page.keyboard.press('Control+d');
     await page.locator('#backupModal').waitFor();
-    const header = await page.locator('#backupModal .modal-header').boundingBox();
-    const unavailable = await page.locator('#manageUnavailableBtn').boundingBox();
-    assert.ok(unavailable.x + unavailable.width <= await page.evaluate(() => innerWidth));
-    assert.ok(unavailable.y >= header.y && unavailable.y + unavailable.height <= header.y + header.height);
-    await shot(page, 'download');
+    // One row of buttons; without room the red ones lose their text first, then the other one
+    for (const language of ['en', 'sl']) {
+        await page.evaluate(value => i18n.setLanguage(value), language);
+        const steps = new Set();
+        for (const width of [810, 700, 620, 560, 480]) {
+            await electron.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setSize(value, 600), width);
+            await page.waitForFunction(value => innerWidth === value, width);
+            await page.waitForTimeout(100);
+            const look = await page.evaluate(() => {
+                const box = element => element.getBoundingClientRect();
+                const modal = document.querySelector('#backupModal .modal-content');
+                const heading = modal.querySelector('h2');
+                const buttons = [...modal.querySelectorAll('.header-buttons button')];
+                return {
+                    left: box(modal).left, right: innerWidth - box(modal).right,
+                    rows: new Set(buttons.map(button => box(button).top)).size,
+                    lower: new Set(['startDownloadBtn', 'generateLinksOnlyBtn'].map(id => box(document.getElementById(id)).top)).size,
+                    cut: heading.scrollWidth > heading.clientWidth, overlap: box(heading).right > box(buttons[0]).left,
+                    texts: buttons.map(button => button.querySelector('span').offsetWidth > 0).join(),
+                    named: buttons.every(button => button.title.startsWith(button.querySelector('span').textContent)),
+                    outside: [...modal.querySelectorAll('button, input, select')].filter(element => element.offsetParent && box(element).right > box(modal).right).map(element => element.id)
+                };
+            });
+            steps.add(look.texts);
+            assert.ok(look.left >= 20 && Math.abs(look.left - look.right) <= 1, `${width}: ${JSON.stringify(look)}`);
+            assert.deepEqual({ ...look, left: 0, right: 0, texts: '' }, { left: 0, right: 0, rows: 1, lower: 1, cut: false, overlap: false, texts: '', named: true, outside: [] }, `${language} ${width}`);
+            await shot(page, `download-${language}-${width}`);
+        }
+        assert.deepEqual([...steps], ['true,true,true', 'true,false,false', 'false,false,false'], language);
+    }
     assert.deepEqual(errors, []);
 });
 
@@ -818,6 +845,9 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     assert.match(await page.locator('#appMessageDialogText').textContent(), /First let the AI write/);
     await page.locator('#appMessageDialogConfirm').click();
     const wish = page.locator('#smartWish');
+    assert.equal(await wish.evaluate(element => element.spellcheck), false);
+    // Text stays sharp: nothing moves the window by a part of a pixel
+    assert.equal(await page.locator('#permutationModal .modal-content').evaluate(element => getComputedStyle(element).transform), 'none');
     const low = (await wish.boundingBox()).height;
     await wish.fill('Tier S ali karkoli s playliste Poletje\nšč\nna tri vrstice');
     assert.ok((await wish.boundingBox()).height > low + 15);
@@ -827,7 +857,7 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await shot(page, 'smart');
     const request = fs.readFileSync(path.join(fixture.programs, 'request.txt'), 'utf8');
     for (const part of ['šč', 'Poletje" (1)', 'Happyness', 'values: ', 'Original_Date']) assert.ok(request.includes(part), part);
-    assert.doesNotMatch(request, /Žalostna pesem/);
+    assert.doesNotMatch(request, /Žalostna pesem|Manual_Choice/);
     const given = JSON.parse(fs.readFileSync(path.join(fixture.programs, 'arguments.json'), 'utf8'));
     assert.equal(given[given.indexOf('--tools') + 1], '');
     await create(2);
@@ -851,6 +881,23 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await page.locator('#smartScript').blur();
     await status('1 of 3 songs match.');
 
+    // The manual choice (all but the first song) can be a part of the wish
+    await page.locator('#smartManualCheck').check();
+    assert.equal(await page.locator('#manualFilters').evaluate(element => element.inert), false);
+    await page.locator('#smartScript').fill('function select(songs) { return songs.filter(song => Object.values(song.Manual_Choice).every(Boolean)); }');
+    await page.locator('#smartScript').blur();
+    await status('2 of 3 songs match.');
+    await page.locator('[id="perm_Tier_A"]').uncheck();
+    await status('1 of 3 songs match.');
+    answer('function select(songs) { return songs.filter(song => song.Manual_Choice.Tier); }');
+    await page.locator('#askAIBtn').click();
+    await status('Claude Code (haiku): 2 of 3 songs match.');
+    const withChoice = fs.readFileSync(path.join(fixture.programs, 'request.txt'), 'utf8');
+    for (const part of ['Songs: 2 of 3, picked one by one', 'Category: all', 'Duration: any', 'Playlists: all']) assert.ok(withChoice.includes(`- ${part}`), part);
+    assert.match(withChoice, /- Tier: "Unclassified", "S\+\+".*any value the user wrote/);
+    assert.doesNotMatch(withChoice.split('manual choice in the program')[1], /"A"/);
+    await shot(page, 'manual');
+
     // The copied prompt names the table or contains it. The system clipboard stays untouched.
     await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } }); });
     await page.locator('#copyRequestBtn').click();
@@ -859,7 +906,11 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     const copied = await page.evaluate(() => window.copied);
     assert.ok(copied.includes(table) && copied.includes('something else'));
     assert.match(fs.readFileSync(table, 'utf8'), /BBBBBBBBBBB.*Poletje|Poletje.*BBBBBBBBBBB/);
-    await change(() => page.locator('[data-setting="tableInPrompt"]').check());
+    await change(async () => {
+        await page.locator('[data-setting="tableInPrompt"]').check();
+        await page.locator('[data-setting="markSpelling"]').check();
+    });
+    assert.equal(await wish.evaluate(element => element.spellcheck), true);
     await page.locator('#copyRequestBtn').click();
     await page.waitForFunction(() => window.copied.includes('Žalostna pesem'));
 
@@ -869,7 +920,7 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     for (let i = 0; i < 40 && !fs.existsSync(path.join(folder, 'Smart.json')); i++) await page.waitForTimeout(50);
     await page.waitForTimeout(100);
     const file = JSON.parse(fs.readFileSync(path.join(folder, 'Smart.json'), 'utf8'));
-    assert.deepEqual(Object.keys(file).slice(-3), ['smartPermutation', 'prompt', 'script']);
+    assert.deepEqual(Object.keys(file).slice(-4), ['smartPermutation', 'manualChoiceInPrompt', 'prompt', 'script']);
     assert.equal(file.selectedSongs.length, 2);
 
     // The menu lists the folder; an old file switches the script off again
@@ -883,10 +934,12 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await page.locator('#configMenu button', { hasText: 'Only S' }).click();
     await page.locator('#smartPanel').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#selectedSongsCount').textContent(), 'All selected');
+    assert.equal(await page.locator('#smartManualCheck').isChecked(), false);
     await menu();
     await page.locator('#configMenu button', { hasText: 'Smart' }).click();
     await page.locator('#smartPanel').waitFor();
     assert.equal(await wish.inputValue(), 'something else');
+    assert.equal(await page.locator('#smartManualCheck').isChecked(), true);
 
     // A file from elsewhere: loaded, and offered for copying with the ones beside it
     const pick = name => electron.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, path.join(elsewhere, name));

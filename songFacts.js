@@ -89,8 +89,9 @@ function toCsv(songs, fields) {
     return [names.join(','), ...songs.map(line)].join('\n') + '\n';
 }
 
-/** `table`: "none", "path" (written to a file that is named in the request) or "full" (inside the request). */
-function buildRequest({ songs, fields }, wish, table, appDir) {
+/** `table`: "none", "path" (written to a file that is named in the request) or "full" (inside the request).
+    `manual`: description of the choice in the check boxes, when the user wants it in the request. */
+function buildRequest({ songs, fields }, wish, table, appDir, manual = '') {
     const playlists = new Map();
     for (const song of songs) for (const name of song.Playlists) playlists.set(name, (playlists.get(name) ?? 0) + 1);
     const parts = [
@@ -117,6 +118,11 @@ Rules:
         } else {
             parts.push(`All songs (${note}):\n\`\`\`csv\n${csv}\`\`\``);
         }
+    }
+    if (manual) {
+        parts.push(`The user's manual choice in the program. It is NOT applied by itself. Use it only where the wish refers to it, for example as "my choice", "ročna izbira" or "what I checked"; otherwise ignore it.
+Every song has one more field for it (not in the table): Manual_Choice, an object with true or false for each part below; true when the song fits that part. A song fits the whole choice when all of them are true: Object.values(song.Manual_Choice).every(Boolean). Test this field instead of copying the values into the script, because the user can change the choice later.
+${manual}`);
     }
     parts.push(`The user's wish (it may be in any language):\n${wish}`);
     return parts.join('\n\n');

@@ -73,7 +73,10 @@ function createMiniPlayer({ getPictureUrl, getRatio, togglePlay, seek, onNormal 
     });
     image.addEventListener('dragstart', event => event.preventDefault());
 
-    line.addEventListener('input', () => seek(line.value / 100));
+    line.addEventListener('input', () => {
+        songUtils.showPosition(line, line.value);
+        seek(line.value / 100);
+    });
     line.addEventListener('change', () => line.blur());
 
     // Dialogs need the whole window
@@ -88,8 +91,7 @@ function createMiniPlayer({ getPictureUrl, getRatio, togglePlay, seek, onNormal 
         get active() { return mode !== 'normal'; },
         toggle: () => setMode(mode === 'normal' ? 'mini' : 'normal'),
         showTime(percent) {
-            line.value = percent;
-            line.style.setProperty('--played', `${percent}%`);
+            songUtils.showPosition(line, percent);
         },
         /** Another song or another picture of the same one. */
         refresh() {

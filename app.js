@@ -13,7 +13,8 @@ const DEFAULT_SETTINGS = {
     windowShade: 0.1,               // 0 black, 1 white
     boxShade: 0.2,
     aiProgram: 'auto',              // or a key of PROGRAMS in aiPrograms.js
-    tableInPrompt: false
+    tableInPrompt: false,
+    markSpelling: false             // underlines in the description for the AI
 };
 const PICTURE_RATIOS = { wide: 16 / 9, square: 1 };
 
@@ -112,7 +113,8 @@ class MP3CategoryPlayer {
         });
         this.smartPermutation = createSmartPermutation({
             getLibrary: () => this.getLibrarySnapshot(),
-            getSettings: () => this.getSettings()
+            getSettings: () => this.getSettings(),
+            getManualChoice: () => this.getManualChoice()
         });
         this.configPicker = createConfigPicker({
             button: document.getElementById('importConfigBtn'),
@@ -183,6 +185,7 @@ class MP3CategoryPlayer {
         i18n.setLanguage(settings.language);
         document.getElementById('transportButtons').hidden = !settings.showTransportButtons;
         document.getElementById('toolbar').hidden = !settings.toolbarInWindow;
+        document.getElementById('smartWish').spellcheck = settings.markSpelling;
         for (const id of ['downloadMusicBtn', 'createPermutationBtn']) document.getElementById(id).hidden = settings.toolbarInWindow;
         for (const [name, active] of Object.entries({
             'no-frame': !settings.showClassificationFrame,
@@ -217,8 +220,9 @@ class MP3CategoryPlayer {
     showLanguage() {
         this.showShortcuts();
         this.updateStats();
+        this.fitDownloadHeader();
         document.querySelectorAll('.other-input').forEach(input => { input.placeholder = t('Enter custom value...'); });
-        if (Object.keys(this.backupPlaylists).length) this.renderBackupPlaylistList();
+        this.renderBackupPlaylistList();
     }
 
     async browseMusicDirectory() {
@@ -839,6 +843,7 @@ class MP3CategoryPlayer {
 
         // Timeline seeking
         this.timeline.addEventListener('input', () => {
+            window.songUtils.showPosition(this.timeline, this.timeline.value);
             if (this.audioPlayer.duration) {
                 const time = (this.timeline.value / 100) * this.audioPlayer.duration;
                 this.audioPlayer.currentTime = time;
@@ -869,6 +874,8 @@ class MP3CategoryPlayer {
         document.getElementById('centerSongBtn')?.addEventListener('click', () => {
             this.centerCurrentSong();
         });
+
+        new ResizeObserver(() => this.fitDownloadHeader()).observe(document.querySelector('#backupModal .modal-header'));
 
         // Task 21: Moved up for reliability
         document.getElementById('manageUnavailableBtn')?.addEventListener('click', () => {
@@ -1198,7 +1205,7 @@ class MP3CategoryPlayer {
     updateTimeline() {
         if (this.audioPlayer.duration) {
             const percent = (this.audioPlayer.currentTime / this.audioPlayer.duration) * 100;
-            this.timeline.value = percent;
+            window.songUtils.showPosition(this.timeline, percent);
             this.miniPlayer.showTime(percent);
             this.currentTimeDisplay.textContent = this.formatTime(this.audioPlayer.currentTime);
         }
@@ -2138,6 +2145,7 @@ class MP3CategoryPlayer {
         document.getElementById('playlistModal').style.display = 'none';
         this.selectedPlaylists = this.allOr(this.selectedPlaylists, this.getPlaylistIds());
         this.updateSelectedPlaylistsCount();
+        this.smartPermutation.manualChoiceChanged();
     }
 
     updateSelectedPlaylistsCount() {
@@ -2373,6 +2381,7 @@ class MP3CategoryPlayer {
         document.getElementById('songModal').style.display = 'none';
         this.selectedSongs = this.allOr(this.selectedSongs, this.getSongIds());
         this.updateSelectedSongsCount();
+        this.smartPermutation.manualChoiceChanged();
     }
 
     updateSelectedSongsCount() {
@@ -2687,162 +2696,105 @@ class MP3CategoryPlayer {
         this.updateStats();
     }
 
+    /** IDs of the songs on the chosen playlists; the two special rows stand for songs without one. */
+    getChosenPlaylistSongs() {
+        const idsOf = playlists => new Set(playlists.flatMap(({ songs }) => songs ?? []).map(song => this.getSongIdentifier(song)));
+        const chosen = idsOf(this.allPlaylists.filter(({ id }) => this.selectedPlaylists.has(id)));
+        const onAny = idsOf(this.allPlaylists);
+        for (const { name } of this.allSongNames) {
+            const id = this.getSongIdentifier(name);
+            const fits = this.isYouTubeSong(name)
+                ? this.selectedPlaylists.has('__ON_NO_PLAYLIST__') && !onAny.has(id)
+                : this.selectedPlaylists.has('__NOT_FROM_YOUTUBE__');
+            if (fits) chosen.add(id);
+        }
+        return chosen;
+    }
+
+    /** The two duration fields in minutes ("4.08" or "4:05"); NaN where nothing is written. */
+    getDurationLimits() {
+        return ['minDuration', 'maxDuration'].map(id => {
+            const text = document.getElementById(id)?.value.trim() ?? '';
+            if (!text.includes(':')) return parseFloat(text);
+            const [minutes, seconds] = text.split(':');
+            return (parseFloat(minutes) || 0) + (parseFloat(seconds) || 0) / 60;
+        });
+    }
+
+    getKnownDuration(songName) {
+        // Startup scanning stores YouTube durations by video ID, while non-YouTube files keep
+        // their full filename as the key. Older configs used the filename for all.
+        return this.songDurations[this.getConfigKey(songName)] ?? this.songDurations[songName];
+    }
+
+    /** The manual choice: for each part a test of a song name. A song has to pass all of them. */
+    getManualTests() {
+        const tests = {};
+        for (const [column, allowed] of Object.entries(this.getCheckedCriteria())) {
+            const { values } = this.classificationColumns.find(({ name }) => name === column);
+            const isOther = value => value !== 'Unclassified' && !values.includes(value);
+            const allowsOther = document.getElementById(`perm_${column}_Other`)?.checked;
+            tests[column] = song => {
+                const value = this.classifiedSongs[this.getSongIdentifier(song)]?.[column] || 'Unclassified';
+                return !allowed.length || allowed.includes(value) || Boolean(allowsOther && isOther(value));
+            };
+        }
+        const playlistSongs = this.selectedPlaylists && this.getChosenPlaylistSongs();
+        const [min, max] = this.getDurationLimits();
+        return {
+            ...tests,
+            Playlists: song => !playlistSongs || playlistSongs.has(this.getSongIdentifier(song)),
+            Songs: song => !this.selectedSongs || this.selectedSongs.has(this.getSongIdentifier(song)),
+            Duration: song => {
+                if (isNaN(min) && isNaN(max)) return true;
+                const minutes = (this.getKnownDuration(song) ?? NaN) / 60;
+                return !isNaN(minutes) && !(minutes < min) && !(minutes > max);
+            }
+        };
+    }
+
     /** Names of the songs that fit the checked values, playlists, songs and duration. */
     async filterByChoices() {
-        const criteria = this.getCheckedCriteria();
-        let filteredSongs = this.allSongNames.map(s => s.name);
+        const { Duration: fitsDuration, ...tests } = this.getManualTests();
+        const songs = this.allSongNames.map(({ name }) => name).filter(name => Object.values(tests).every(test => test(name)));
+        if (this.getDurationLimits().every(isNaN)) return songs;
 
-        // Filter by Playlist if selected
-        // FIX: Use getSongIdentifier to support non-YouTube songs
-        if (this.selectedPlaylists) {
-            const playlistSongIdSet = new Set();
-
-            for (const plId of this.selectedPlaylists) {
-                // Handle special pseudo-playlists
-                if (plId === '__NOT_FROM_YOUTUBE__') {
-                    // Add all non-YouTube songs
-                    for (const song of this.allSongNames) {
-                        if (!this.isYouTubeSong(song.name)) {
-                            playlistSongIdSet.add(this.getSongIdentifier(song.name));
-                        }
-                    }
-                    continue;
-                }
-                if (plId === '__ON_NO_PLAYLIST__') {
-                    // Add songs that are NOT in any playlist (YouTube only)
-                    const songsInPlaylists = new Set();
-                    for (const pl of this.allPlaylists) {
-                        if (pl.songs) {
-                            for (const s of pl.songs) {
-                                songsInPlaylists.add(this.getSongIdentifier(s));
-                            }
-                        }
-                    }
-                    for (const song of this.allSongNames) {
-                        const id = this.getSongIdentifier(song.name);
-                        if (this.isYouTubeSong(song.name) && !songsInPlaylists.has(id)) {
-                            playlistSongIdSet.add(id);
-                        }
-                    }
-                    continue;
-                }
-
-                // Normal playlist - Find by ID
-                const pl = this.allPlaylists.find(p => p.id === plId);
-                if (pl && pl.songs) {
-                    for (const songName of pl.songs) {
-                        playlistSongIdSet.add(this.getSongIdentifier(songName));
-                    }
-                }
-            }
-
-            console.log(`Playlist Filtering: Unique song IDs in selected playlists: ${playlistSongIdSet.size}`);
-            const beforeCount = filteredSongs.length;
-            filteredSongs = filteredSongs.filter(name => {
-                const id = this.getSongIdentifier(name);
-                return playlistSongIdSet.has(id);
-            });
-            console.log(`Filtered from ${beforeCount} to ${filteredSongs.length} songs based on playlist.`);
+        // The startup scan measures all songs; this is for one that is still missing
+        for (const name of songs.filter(name => this.getKnownDuration(name) === undefined)) {
+            const file = this.getFileForSong(name);
+            const duration = file && await window.electronAPI.getDuration(file).catch(() => null);
+            if (duration) this.songDurations[this.getConfigKey(name)] = duration;
         }
+        return songs.filter(fitsDuration);
+    }
 
-        // Filter by selected songs if specified
-        // FIX: Use getSongIdentifier for non-YouTube support
-        if (this.selectedSongs) {
-            const songIdSet = this.selectedSongs;
-            const beforeCount = filteredSongs.length;
-            filteredSongs = filteredSongs.filter(name => {
-                const id = this.getSongIdentifier(name);
-                return songIdSet.has(id);
-            });
-            console.log(`Filtered from ${beforeCount} to ${filteredSongs.length} songs based on selected songs.`);
-        }
-
-        // Filter by traditional criteria
-        // FIX: Use getSongIdentifier to support both YouTube and non-YouTube songs
-        filteredSongs = filteredSongs.filter(songName => {
-            const identifier = this.getSongIdentifier(songName);
-            const classifs = this.classifiedSongs[identifier] || {};
-
-            for (const column of this.classificationColumns) {
-                const allowed = criteria[column.name];
-                if (allowed && allowed.length > 0) {
-                    const value = classifs[column.name] || 'Unclassified';
-
-                    // Special "Other" logic: if "Other" is checked, we also allow values NOT in the allowed list
-                    const hasOther = document.getElementById(`perm_${column.name}_Other`)?.checked;
-
-                    if (hasOther) {
-                        // If it's not unclassified and not one of the standard values, it counts as "Other"
-                        if (value !== 'Unclassified' && !column.values.includes(value)) {
-                            continue; // Matches "Other", move to next column
-                        }
-                    }
-
-                    if (!allowed.includes(value)) return false;
-                }
-            }
-            return true;
+    /** The manual choice for smart permutations: described for an AI (in English like the whole request) and as tests for the script. */
+    getManualChoice() {
+        const tests = Object.entries(this.getManualTests());
+        const names = new Map(this.allSongNames.map(({ name }) => [this.getSongIdentifier(name), name]));
+        const list = values => values.map(value => JSON.stringify(value)).join(', ');
+        const lines = Object.entries(this.getCheckedCriteria()).map(([column, checked]) => {
+            const { values } = this.classificationColumns.find(({ name }) => name === column);
+            if (!checked.length || [...values, 'Unclassified', 'Other'].every(value => checked.includes(value))) return `${column}: all`;
+            const text = list(checked.filter(value => value !== 'Other'));
+            return `${column}: ${[text, checked.includes('Other') && 'any value the user wrote instead of a standard one'].filter(Boolean).join(', ')}`;
         });
-
-        // Helper: Parse duration input (supports "4.08" or "4:05")
-        const parseDuration = (val) => {
-            if (!val || val.trim() === '') return NaN;
-            if (val.includes(':')) {
-                const parts = val.split(':');
-                const min = parseFloat(parts[0]) || 0;
-                const sec = parseFloat(parts[1]) || 0;
-                return min + (sec / 60);
-            }
-            return parseFloat(val);
+        const playlists = this.selectedPlaylists && [
+            ...this.selectedPlaylists.has('__ON_NO_PLAYLIST__') ? ['YouTube songs that are on no playlist'] : [],
+            ...this.selectedPlaylists.has('__NOT_FROM_YOUTUBE__') ? ['songs that are not from YouTube'] : [],
+            list(this.allPlaylists.filter(({ id }) => this.selectedPlaylists.has(id)).map(({ name }) => name))
+        ].filter(Boolean).join(', ');
+        const [min, max] = this.getDurationLimits();
+        const limits = [!isNaN(min) && `at least ${Math.round(min * 60)} seconds`, !isNaN(max) && `at most ${Math.round(max * 60)} seconds`];
+        return {
+            text: [
+                ...lines,
+                `Playlists: ${playlists ?? 'all'}${playlists === '' ? 'none' : ''}`,
+                `Songs: ${this.selectedSongs ? `${this.selectedSongs.size} of ${names.size}, picked one by one` : 'all'}`,
+                `Duration: ${limits.filter(Boolean).join(', ') || 'any'}`
+            ].map(line => `- ${line}`).join('\n'),
+            partsOf: id => Object.fromEntries(tests.map(([part, test]) => [part, names.has(id) && test(names.get(id))]))
         };
-
-        const minDur = parseDuration(document.getElementById('minDuration')?.value);
-        const maxDur = parseDuration(document.getElementById('maxDuration')?.value);
-
-        if (!isNaN(minDur) || !isNaN(maxDur)) {
-            console.log(`Filtering by duration: min=${minDur}, max=${maxDur}`);
-            const originalCount = filteredSongs.length;
-            const durationFiltered = [];
-
-            // With startup scan, we assume durations are populated.
-            // But checking just in case
-            for (let i = 0; i < filteredSongs.length; i++) {
-                const songName = filteredSongs[i];
-                const durationKey = this.getConfigKey(songName);
-                // Startup scanning stores YouTube durations by video ID, while
-                // non-YouTube files keep their full filename as the key.
-                let duration = this.songDurations[durationKey];
-
-                // Preserve compatibility with configs created before ID-based keys.
-                if (duration === undefined && durationKey !== songName) {
-                    duration = this.songDurations[songName];
-                }
-
-                // Fallback probe if somehow missing (should be rare/impossible with startup scan)
-                if (duration === undefined) {
-                    const filePath = this.getFileForSong(songName);
-                    if (filePath) {
-                        // Synchronous-like via await for individual file fallback
-                        try {
-                            duration = await window.electronAPI.getDuration(filePath);
-                            if (duration) this.songDurations[durationKey] = duration;
-                        } catch (e) { }
-                    }
-                }
-
-                if (duration !== undefined && duration !== null) {
-                    const durMin = duration / 60;
-                    let match = true;
-                    if (!isNaN(minDur) && durMin < minDur) match = false;
-                    if (!isNaN(maxDur) && durMin > maxDur) match = false;
-                    if (match) durationFiltered.push(songName);
-                }
-            }
-
-            filteredSongs = durationFiltered;
-            console.log(`Duration Filtering: ${originalCount} -> ${filteredSongs.length}`);
-        }
-        return filteredSongs;
     }
 
     async exportConfig() {
@@ -2996,6 +2948,16 @@ class MP3CategoryPlayer {
         })();
 
         return this.ytBackupPromise;
+    }
+
+    /** Buttons without room show only their icons: first the red ones, then all. */
+    fitDownloadHeader() {
+        const buttons = document.querySelector('#backupModal .header-buttons');
+        const heading = document.querySelector('#backupModal h2');
+        for (const icons of ['', 'red', 'all']) {
+            buttons.dataset.icons = icons;
+            if (heading.scrollWidth <= heading.clientWidth) return; // the heading gives way first
+        }
     }
 
     openBackupModal() {

@@ -43,15 +43,18 @@ function runSongScript(script, songs, timeout = 15000) {
     });
 }
 
-function createSmartPermutation({ getLibrary, getSettings }) {
+/** `getManualChoice` returns { text, partsOf(id) }: what is checked, and for one song true or false for each part of it. */
+function createSmartPermutation({ getLibrary, getSettings, getManualChoice }) {
     const $ = id => document.getElementById(id);
     const check = $('smartCheck');
+    const manualCheck = $('smartManualCheck');
     const wish = $('smartWish');
     const script = $('smartScript');
     const status = $('smartStatus');
     const askButton = $('askAIBtn');
     let writtenFor = '';                // the description the script belongs to
     let asking = false;
+    let testRun = 0;
 
     const library = () => JSON.stringify(getLibrary());
     const usesOldDescription = () => script.value.trim() && wish.value.trim() !== writtenFor;
@@ -62,7 +65,7 @@ function createSmartPermutation({ getLibrary, getSettings }) {
     }
 
     function showMode() {
-        $('manualFilters').inert = check.checked;
+        $('manualFilters').inert = check.checked && !manualCheck.checked;
         $('smartPanel').hidden = !check.checked;
     }
 
@@ -72,20 +75,24 @@ function createSmartPermutation({ getLibrary, getSettings }) {
     async function select() {
         if (!script.value.trim()) throw new Error('First let the AI write the script or paste one.');
         const songs = JSON.parse(await window.electronAPI.getSmartSongs(library()));
+        const { partsOf } = getManualChoice();
+        for (const song of songs) song.Manual_Choice = partsOf(song.ID);
         const known = new Set(songs.map(song => song.ID));
         const ids = new Set((await runSongScript(script.value, songs)).filter(id => known.has(id)));
         return { ids, total: songs.length };
     }
 
     async function test(prefix) {
+        const run = ++testRun;
         const tested = script.value;
+        const isOld = () => run !== testRun || tested !== script.value;
         if (!tested.trim()) return show();
         try {
             const { ids, total } = await select();
-            if (tested !== script.value) return;
+            if (isOld()) return;
             show(prefix ? ['{0}: {1} of {2} songs match.', prefix, ids.size, total] : ['{0} of {1} songs match.', ids.size, total]);
         } catch (error) {
-            if (tested === script.value) show(`The script does not work: ${error.message}`, true);
+            if (!isOld()) show(`The script does not work: ${error.message}`, true);
         }
     }
 
@@ -93,6 +100,14 @@ function createSmartPermutation({ getLibrary, getSettings }) {
         asking = value;
         setText(askButton, value ? 'Cancel' : 'Automatic');
         wish.readOnly = script.readOnly = value;
+    }
+
+    const request = (text, table) =>
+        window.electronAPI.getSmartRequest(library(), text, table, manualCheck.checked ? getManualChoice().text : '');
+
+    /** The script can depend on the manual choice. */
+    function manualChoiceChanged() {
+        if (check.checked && manualCheck.checked && !asking && !usesOldDescription()) void test();
     }
 
     async function ask() {
@@ -103,8 +118,7 @@ function createSmartPermutation({ getLibrary, getSettings }) {
         show('The AI is writing the script...');
         let answer;
         try {
-            const request = await window.electronAPI.getSmartRequest(library(), text, 'none');
-            answer = await window.electronAPI.askAI(getSettings().aiProgram, request);
+            answer = await window.electronAPI.askAI(getSettings().aiProgram, await request(text, 'none'));
         } catch (error) {
             answer = { error: error.message };
         }
@@ -132,9 +146,9 @@ function createSmartPermutation({ getLibrary, getSettings }) {
         const text = wish.value.trim();
         if (!text) return wish.focus();
         try {
-            const request = await window.electronAPI.getSmartRequest(library(), text, getSettings().tableInPrompt ? 'full' : 'path');
-            await navigator.clipboard.writeText(request);
-            show(['Copied ({0} kB). Give it to an AI and paste its answer into the script field.', Math.ceil(request.length / 1000)]);
+            const copied = await request(text, getSettings().tableInPrompt ? 'full' : 'path');
+            await navigator.clipboard.writeText(copied);
+            show(['Copied ({0} kB). Give it to an AI and paste its answer into the script field.', Math.ceil(copied.length / 1000)]);
         } catch (error) {
             show(error.message, true);
         }
@@ -144,6 +158,8 @@ function createSmartPermutation({ getLibrary, getSettings }) {
         showMode();
         if (check.checked) wish.focus();
     });
+    manualCheck.addEventListener('change', showMode);
+    $('manualFilters').addEventListener('change', manualChoiceChanged);
     askButton.addEventListener('click', () => void ask());
     $('copyRequestBtn').addEventListener('click', () => void copy());
     wish.addEventListener('input', () => {
@@ -159,10 +175,12 @@ function createSmartPermutation({ getLibrary, getSettings }) {
     return {
         get enabled() { return check.checked; },
         select,
+        manualChoiceChanged,
         /** For the saved file. */
-        get state() { return { smartPermutation: check.checked, prompt: wish.value, script: script.value }; },
-        set state({ smartPermutation = false, prompt = '', script: saved = '' }) {
+        get state() { return { smartPermutation: check.checked, manualChoiceInPrompt: manualCheck.checked, prompt: wish.value, script: script.value }; },
+        set state({ smartPermutation = false, manualChoiceInPrompt = false, prompt = '', script: saved = '' }) {
             check.checked = smartPermutation === true;
+            manualCheck.checked = manualChoiceInPrompt === true;
             wish.value = prompt;
             script.value = saved;
             writtenFor = prompt.trim();

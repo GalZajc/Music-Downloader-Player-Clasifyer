@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Saved and smart permutations
     listPermutationConfigs: (dir) => ipcRenderer.invoke('list-permutation-configs', dir),
     getSmartSongs: (library) => ipcRenderer.invoke('smart-songs', library),
-    getSmartRequest: (library, wish, table) => ipcRenderer.invoke('smart-request', { library, wish, table }),
+    getSmartRequest: (library, wish, table, manual) => ipcRenderer.invoke('smart-request', { library, wish, table, manual }),
     askAI: (program, request) => ipcRenderer.invoke('ai-ask', { program, request }),
     signInAI: (program) => ipcRenderer.invoke('ai-sign-in', program),
     cancelAI: () => ipcRenderer.send('ai-cancel'),

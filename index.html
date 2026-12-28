@@ -54,8 +54,8 @@
                         <button id="playPauseBtn" class="icon-btn" data-shortcut="playPause" data-description="Play / Pause"><svg viewBox="0 0 16 16"><path class="play-shape" d="M2 0.5v15L15 8z"/><path class="pause-shape" d="M2 1h4.5v14H2zM9.5 1H14v14H9.5z"/></svg></button>
                         <button id="nextBtn" class="icon-btn" data-shortcut="next" data-description="Next"><svg viewBox="0 0 16 16"><path d="M12 1h3v14h-3zM1 1v14l10-7z"/></svg></button>
                     </span>
-                    <button id="openPlayerBtn" class="icon-btn" title="Open in system player"><img src="assets/viewer.svg" alt="System player"></button>
                     <button id="openYTBtn" class="icon-btn" title="Open on YouTube"><img src="assets/youtube.svg" alt="YouTube"></button>
+                    <button id="openPlayerBtn" class="icon-btn" title="Open in system player"><img src="assets/viewer.svg" alt="System player"></button>
                     <label class="checkbox-label">
                         <input type="checkbox" id="autoNextCheck" checked>
                         Auto Next
@@ -136,6 +136,7 @@
             <option value="antigravity" data-no-translation>Antigravity</option>
         </select></label>
         <label><input type="checkbox" data-setting="tableInPrompt"> <span>Put the whole song table into the copied AI prompt, not only the path of its file</span></label>
+        <label><input type="checkbox" data-setting="markSpelling"> <span>Underline misspelled words in the AI prompt</span></label>
         <div class="settings-files">
             <button data-action="browse">📁 Change Music Dir</button>
             <button data-action="importCSV"><span class="arrow-icon white-icon">🡇</span> Import Classifications</button>
@@ -183,7 +184,8 @@
 
                 <label id="smartRow"><input type="checkbox" id="smartCheck"> <span>Smart permutation</span></label>
                 <div id="smartPanel" hidden>
-                    <textarea id="smartWish" rows="1" placeholder="Describe which songs you want, for example: S++ songs or anything by Sabaton, but nothing live"></textarea>
+                    <textarea id="smartWish" rows="1" spellcheck="false" placeholder="Describe which songs you want, for example: S++ songs or anything by Sabaton, but nothing live"></textarea>
+                    <label title="In the description you can then refer to what is checked above, for example: my choice or anything by Sabaton"><input type="checkbox" id="smartManualCheck"> <span>Add the manual choice to the prompt</span></label>
                     <div class="smart-buttons">
                         <button id="askAIBtn" title="An AI on this computer writes the script">Automatic</button>
                         <button id="copyRequestBtn" title="Copies a prompt with everything an AI needs to know">Copy prompt for an AI</button>
@@ -375,11 +377,11 @@
             <div class="modal-header">
                 <h2><span class="arrow-icon">🡇</span> Download Music from YouTube</h2>
                 <div class="header-buttons">
-                    <button id="browseTakeoutBtn">📁 Change Takeout Playlists Dir</button>
+                    <button id="browseTakeoutBtn" title="Change Takeout Playlists Dir">📁 <span>Change Takeout Playlists Dir</span></button>
                     <button id="manageDeletedBtn" class="deleted-btn"
-                        title="These files were previously downloaded but have been deleted from disk. Select files to restore (re-download) them.">🗑 Songs I Deleted</button>
+                        title="Songs I Deleted: These files were previously downloaded but have been deleted from disk. Select files to restore (re-download) them.">🗑 <span>Songs I Deleted</span></button>
                     <button id="manageUnavailableBtn" class="unavailable-btn"
-                        title="Videos marked as unavailable will be skipped by standard downloads. You can retry downloading them or ignore them to hide them from this list.">⚠ Unavailable Songs</button>
+                        title="Unavailable Songs: Videos marked as unavailable will be skipped by standard downloads. You can retry downloading them or ignore them to hide them from this list.">⚠ <span>Unavailable Songs</span></button>
                 </div>
                 <span class="close-backup">×</span>
             </div>

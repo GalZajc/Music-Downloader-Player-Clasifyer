@@ -766,8 +766,8 @@ ipcMain.handle('list-permutation-configs', async (event, dir) => {
 
 /** All songs as a filter script gets them; as text, which crosses to the page much faster. */
 ipcMain.handle('smart-songs', (event, library) => JSON.stringify(collectFacts(JSON.parse(library), __dirname).songs));
-ipcMain.handle('smart-request', (event, { library, wish, table }) =>
-  buildRequest(collectFacts(JSON.parse(library), __dirname), wish, table, __dirname));
+ipcMain.handle('smart-request', (event, { library, wish, table, manual }) =>
+  buildRequest(collectFacts(JSON.parse(library), __dirname), wish, table, __dirname, manual));
 ipcMain.handle('ai-ask', (event, { program, request }) => askAI(program, request));
 ipcMain.handle('ai-sign-in', (event, program) => signIn(program));
 ipcMain.on('ai-cancel', cancelAI);

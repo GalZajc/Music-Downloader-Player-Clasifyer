@@ -57,6 +57,7 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 - `Smart permutation`: a JavaScript function `select(songs)` chooses the songs instead of the check boxes, for conditions such as "S++ or anything by one artist, but nothing live"
   - `Automatic` sends the description to an AI program that is installed and signed in on this computer (Claude Code, Codex or Antigravity CLI) and fills in the script; the request contains the field descriptions, the values in use and the names of the playlists, not the list of songs
   - `Copy prompt for an AI` copies the same request for any other AI, with the path of the table of all songs (`Saved Permutation Configs/AI/songs.csv`) or, if chosen in the settings, with the table itself (about 2 MB for 9000 songs)
+  - the manual choice can be added to the prompt, so the description can refer to it ("my choice or anything by ..."); scripts see it as `song.Manual_Choice`
   - scripts run isolated: no files, no network, no access to the app, and at most 15 seconds
   - the saved config holds the manual choices, then the description and the script
 
