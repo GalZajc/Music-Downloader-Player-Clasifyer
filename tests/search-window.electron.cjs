@@ -410,7 +410,7 @@ test('Title bar buttons, settings, shortcuts and both languages', { timeout: 580
     };
     const closeModal = id => page.evaluate(name => { document.getElementById(name).style.display = 'none'; }, id);
 
-    // As high as the bar, beside the system buttons
+    // As high as the bar, beside the window buttons
     const boxes = [];
     for (const action of ['download', 'permutation', 'search', 'settings']) boxes.push(await button(action).boundingBox());
     assert.ok(boxes.every((box, i) => box.y === 0 && box.width === 46 && box.height === 32 && box.x === boxes[0].x + i * 46));
@@ -430,14 +430,17 @@ test('Title bar buttons, settings, shortcuts and both languages', { timeout: 580
     const plainBar = await barPicture();
     const inBar = selector => page.locator(selector).evaluate(element => {
         const { top, bottom, right } = element.getBoundingClientRect();
-        const system = innerWidth - parseFloat(getComputedStyle(document.getElementById('titlebar')).paddingRight);
         const close = element.querySelector('[class^="close"], #closeSettings').getBoundingClientRect();
-        return { whole: top === 0 && bottom === innerHeight, reaches: right > system, free: close.right <= system };
+        // Nothing of the title bar is seen through the window
+        const covered = [...document.querySelectorAll('#titlebar button')].map(button => button.getBoundingClientRect())
+            .filter(box => box.width && (box.left + box.right) / 2 < right)
+            .every(box => element.contains(document.elementFromPoint((box.left + box.right) / 2, 16)));
+        return { whole: top === 0 && bottom === innerHeight, covered, atEdge: right - close.right < 25 };
     });
     await page.keyboard.press('Control+d');
     await page.locator('#backupModal').waitFor();
     assert.ok(await barPicture() === plainBar, 'title bar with the download window');
-    assert.deepEqual(await inBar('#backupModal .modal-content'), { whole: true, reaches: true, free: true });
+    assert.deepEqual(await inBar('#backupModal .modal-content'), { whole: true, covered: true, atEdge: true });
     await page.waitForFunction(() => document.getElementById('backupStatus').textContent.startsWith('Loaded '));
     await page.keyboard.press('Control+p');
     assert.equal(await page.locator('#permutationModal').isVisible(), false);
@@ -454,8 +457,7 @@ test('Title bar buttons, settings, shortcuts and both languages', { timeout: 580
     await page.mouse.move(300, 400);
     await shot(page, 'settings-bar');
     assert.ok(await barPicture() === plainBar, 'title bar with the settings');
-    const settingsBar = await inBar('#settings');
-    assert.deepEqual([settingsBar.whole, settingsBar.free], [true, true]);
+    assert.deepEqual(await inBar('#settings'), { whole: true, covered: true, atEdge: true });
     assert.equal(await page.locator('#settings').evaluate(element => element.offsetWidth - element.clientWidth - 2), 3);
     await page.locator('#transportCheck').uncheck();
     await page.locator('#transportButtons').waitFor({ state: 'hidden' });
@@ -784,7 +786,7 @@ test('Look of the window, fitting the height and the settings behind them', { ti
     for (const language of ['en', 'sl']) {
         await page.evaluate(value => i18n.setLanguage(value), language);
         const steps = new Set();
-        for (const width of [1100, 810, 700, 620, 560, 480]) {
+        for (const width of [810, 700, 620, 560, 480]) {
             await electron.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setSize(value, 600), width);
             await page.waitForFunction(value => innerWidth === value, width);
             await page.waitForTimeout(100);
@@ -805,12 +807,32 @@ test('Look of the window, fitting the height and the settings behind them', { ti
             });
             steps.add(look.texts);
             assert.ok(look.left >= 20 && Math.abs(look.left - look.right) <= 1, `${width}: ${JSON.stringify(look)}`);
-            // Beside the system buttons the heading of the narrowest window ends in dots
-            assert.deepEqual({ ...look, left: 0, right: 0, texts: '' }, { left: 0, right: 0, rows: 1, lower: 1, cut: width === 480 && look.cut, overlap: false, texts: '', named: true, outside: [] }, `${language} ${width}`);
+            assert.deepEqual({ ...look, left: 0, right: 0, texts: '' }, { left: 0, right: 0, rows: 1, lower: 1, cut: false, overlap: false, texts: '', named: true, outside: [] }, `${language} ${width}`);
             await shot(page, `download-${language}-${width}`);
         }
         assert.deepEqual([...steps], ['true,true,true', 'true,false,false', 'false,false,false'], language);
     }
+    // The window buttons, also while the settings are open
+    await page.evaluate(() => { document.getElementById('backupModal').style.display = 'none'; });
+    const is = async (name, value) => {
+        for (let i = 0; i < 60; i++) {
+            if (await electron.evaluate(({ BrowserWindow }, ask) => BrowserWindow.getAllWindows()[0][ask](), name) === value) return;
+            await page.waitForTimeout(50);
+        }
+        assert.fail(`${name} is not ${value}`);
+    };
+    await page.locator('[data-button="maximize"]').click();
+    await is('isMaximized', true);
+    await page.locator('[data-button="restore"]').click();
+    await is('isMaximized', false);
+    await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600));
+    await page.waitForFunction(() => innerWidth === 1000);
+    await page.locator('#settingsBtn').click();
+    const button = await page.locator('[data-button="maximize"]').boundingBox();
+    await page.mouse.click(button.x + 20, 16);
+    await is('isMaximized', true);
+    assert.equal(await page.locator('#settings').isVisible(), true);
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);
 });
 

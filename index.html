@@ -13,10 +13,16 @@
         <img src="assets/app.png" alt="">
         <span id="windowTitle" data-no-translation>Music Downloader + Player + Clasifyer</span>
         <div id="titleButtons">
-            <button id="downloadMusicBtn" class="action" data-action="download" data-shortcut="download" data-description="Download music"><svg viewBox="0 0 16 16"><path d="M8 1.5v12m-5-5 5 5 5-5"/></svg></button>
-            <button id="createPermutationBtn" class="action" data-action="permutation" data-shortcut="permutation" data-description="Create permutation"><svg viewBox="0 0 16 16"><path class="filled" d="M6 2.2 7.5 6.5 11.8 8 7.5 9.5 6 13.8 4.5 9.5 .2 8 4.5 6.5ZM12.6 1l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z"/></svg></button>
+            <button id="downloadMusicBtn" class="action" data-action="download" data-shortcut="download" data-description="Download music"><svg viewBox="0 0 16 16"><path id="downloadSign" d="M8 1.5v12m-5-5 5 5 5-5"/></svg></button>
+            <button id="createPermutationBtn" class="action" data-action="permutation" data-shortcut="permutation" data-description="Create permutation"><svg viewBox="0 0 16 16"><path id="permutationSign" class="filled" d="M6 2.2 7.5 6.5 11.8 8 7.5 9.5 6 13.8 4.5 9.5 .2 8 4.5 6.5ZM12.6 1l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z"/></svg></button>
             <button id="searchBtn" class="action" data-action="search" data-shortcut="search" data-description="Search songs"><svg viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4.5 4.5"/></svg></button>
             <button id="settingsBtn" data-action="settings" title="Settings"><img src="assets/settings.svg" alt=""></button>
+        </div>
+        <div id="windowButtons">
+            <button data-button="minimize" title="Minimize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+            <button data-button="maximize" title="Maximize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button>
+            <button data-button="restore" title="Restore" tabindex="-1" hidden><svg viewBox="0 0 10 10"><path d="M.5 2.5h7v7h-7zm2 0v-2h7v7h-2"/></svg></button>
+            <button data-button="close" id="closeWindowBtn" title="Close" tabindex="-1"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button>
         </div>
     </header>
 
@@ -155,7 +161,7 @@
     <div id="permutationModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
-                <h2>Create New Permutation</h2>
+                <h2><svg class="window-sign" viewBox="0 0 16 16"><use href="#permutationSign"/></svg> Create New Permutation</h2>
                 <p class="modal-subtitle">Check all options you want to include in your song permutation</p>
                 <span class="close">×</span>
             </div>
@@ -405,7 +411,7 @@
     <div id="backupModal" class="modal">
         <div class="modal-content backup-modal-content full-bleed-modal in-bar">
             <div class="modal-header">
-                <h2><span class="arrow-icon">🡇</span> Download Music from YouTube</h2>
+                <h2><svg class="window-sign" viewBox="0 0 16 16"><use href="#downloadSign"/></svg> Download Music from YouTube</h2>
                 <div class="header-buttons">
                     <button id="browseTakeoutBtn" title="Change Takeout Playlists Dir">📁 <span>Change Takeout Playlists Dir</span></button>
                     <button id="manageDeletedBtn" class="deleted-btn"

@@ -1,8 +1,7 @@
 /* The three shapes of the main window: normal, miniplayer (player and picture) and picture only. */
 const { ipcMain, screen } = require('electron');
 
-const TITLE_BAR = { color: '#00000000', symbolColor: '#d3d3d3', height: 32 }; // the page shows through; height: --bar in styles.css
-const NO_TITLE_BAR = { color: '#00000000', symbolColor: '#00000000', height: 1 }; // Windows cannot hide its buttons, only shrink them away
+const TITLE_BAR_HEIGHT = 32;            // --bar in styles.css
 const PICTURE_WIDTH = 384;              // when it is opened for the first time
 const PICTURE_MIN_WIDTH = 100;
 const DRAG_THRESHOLD = 4;               // pixels; the same in miniPlayer.js
@@ -39,14 +38,8 @@ function rememberPlace() {
 }
 
 function place(width, height) {
-    const start = corner ?? { right: normal.bounds.x + width, top: normal.bounds.y + TITLE_BAR.height };
+    const start = corner ?? { right: normal.bounds.x + width, top: normal.bounds.y + TITLE_BAR_HEIGHT };
     window.setBounds(onScreen({ x: start.right - width, y: start.top, width, height }));
-}
-
-function setTitleBarColors({ color, symbolColor }) {
-    TITLE_BAR.symbolColor = symbolColor;
-    window.setBackgroundColor(color);
-    if (mode === 'normal') window.setTitleBarOverlay(TITLE_BAR);
 }
 
 /** `size`: { width, minWidth, height } of the miniplayer or { ratio } of the picture. */
@@ -58,14 +51,12 @@ function setMode(next, size) {
     window.setMinimumSize(0, 0);
     window.setMaximumSize(0, 0);
     if (next === 'normal') {
-        window.setTitleBarOverlay(TITLE_BAR);
         window.setMaximizable(true);
         window.setBounds(normal.bounds);
         if (normal.maximized) window.maximize();
     } else {
         if (window.isMaximized()) window.unmaximize();
         window.setMaximizable(false);
-        window.setTitleBarOverlay(NO_TITLE_BAR);
         if (next === 'mini') {
             const minWidth = Math.ceil(size.minWidth);
             const width = Math.max(minWidth, miniWidth.chosen || Math.ceil(size.width));
@@ -113,11 +104,22 @@ ipcMain.on('window-drag', (event, active) => {
     else stopDrag();
 });
 
+ipcMain.on('window-button', (event, button) => {
+    if (!fromWindow(event)) return;
+    if (button === 'minimize') window.minimize();
+    else if (button === 'close') window.close();
+    else if (button === 'restore') window.unmaximize();
+    else window.maximize();
+});
+ipcMain.on('window-color', (event, color) => { if (fromWindow(event)) window.setBackgroundColor(color); });
+
 /** Connects a newly created main window. */
 function attachWindowModes(mainWindow) {
     window = mainWindow;
+    mainWindow.on('maximize', () => mainWindow.webContents.send('maximized', true));
+    mainWindow.on('unmaximize', () => mainWindow.webContents.send('maximized', false));
     mode = 'normal';
     normal = corner = null;
 }
 
-module.exports = { attachWindowModes, setTitleBarColors, onScreen, TITLE_BAR };
+module.exports = { attachWindowModes, onScreen };

@@ -179,7 +179,7 @@ Core app files:
 - [`settingsDialog.js`](./settingsDialog.js), [`shortcuts.js`](./shortcuts.js): settings and keyboard shortcuts
 - [`smartPermutation.js`](./smartPermutation.js), [`sortings.js`](./sortings.js), [`sortingFiles.js`](./sortingFiles.js): scripts that choose songs and that sort them, files of the general sortings
 - [`scriptEditor.js`](./scriptEditor.js), [`songFacts.js`](./songFacts.js), [`aiPrograms.js`](./aiPrograms.js): description and isolated script, song data and AI request, calling the AI programs (models are set there)
-- [`barWindows.js`](./barWindows.js): windows of the app that reach into the title bar
+- [`barWindows.js`](./barWindows.js): window buttons, windows of the app that reach into the title bar
 - [`configPicker.js`](./configPicker.js), [`itemMenu.js`](./itemMenu.js): import menu of the permutation builder, menus with bins
 - [`miniPlayer.js`](./miniPlayer.js), [`windowModes.js`](./windowModes.js): miniplayer in the page and its window
 - [`i18n.js`](./i18n.js): Slovenian translation of every text

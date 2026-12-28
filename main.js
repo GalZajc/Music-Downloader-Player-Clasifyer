@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { replacePlaylistFiles } = require('./playlistTransaction');
 const { attachSearch } = require('./searchWindow');
-const { attachWindowModes, setTitleBarColors, onScreen, TITLE_BAR } = require('./windowModes');
+const { attachWindowModes, onScreen } = require('./windowModes');
 const { VideoDetails } = require('./videoDetails');
 const { collectFacts, buildRequest } = require('./songFacts');
 const { listSortings, saveSorting } = require('./sortingFiles');
@@ -162,8 +162,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
-    titleBarStyle: 'hidden', // the page draws the bar, the system its own three buttons on it
-    titleBarOverlay: TITLE_BAR,
+    titleBarStyle: 'hidden', // the page draws the bar with its buttons, so that windows in the page can cover them
     show: false, // shown when the page has told how wide its columns are
     icon: appIconPath,
     webPreferences: {
@@ -173,7 +172,7 @@ function createWindow() {
     }
   });
 
-  attachSearch(mainWindow, { icon: appIconPath });
+  attachSearch(mainWindow, { icon: path.join(__dirname, 'assets', 'search.ico') });
   attachWindowModes(mainWindow);
   mainWindow.loadFile('index.html');
   // mainWindow.webContents.openDevTools();
@@ -201,10 +200,6 @@ ipcMain.handle('fit-window-height', (event, height) => {
   const frame = mainWindow.getSize()[1] - mainWindow.getContentSize()[1];
   mainWindow.setContentSize(mainWindow.getContentSize()[0], Math.min(Math.ceil(height), area.height - frame));
   mainWindow.setBounds(onScreen(mainWindow.getBounds()));
-});
-
-ipcMain.on('title-bar-colors', (event, colors) => {
-  if (mainWindow && event.sender === mainWindow.webContents) setTitleBarColors(colors);
 });
 
 app.whenReady().then(() => {

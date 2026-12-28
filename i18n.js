@@ -42,6 +42,9 @@
 
         // settings
         'Close': 'Zapri',
+        'Minimize': 'Pomanjšaj',
+        'Maximize': 'Povečaj',
+        'Restore': 'Obnovi',
         'Show Prev / Play / Next below the timeline': 'Pod časovnico pokaži gumbe Nazaj / Predvajaj / Naprej',
         'Show the buttons with text in a frame at the top instead of in the title bar': 'Gumbe z besedilom pokaži v okvirčku na vrhu namesto v naslovni letvi',
         'Show the progress row and a frame around the classification columns': 'Pokaži vrstico z napredkom in okvir okoli stolpcev s klasifikacijami',

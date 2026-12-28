@@ -204,17 +204,10 @@ class MP3CategoryPlayer {
             'fit-columns': settings.fitColumnWidths,
             'blue-buttons': settings.blueTitleButtons
         })) document.body.classList.toggle(name, active);
-        this.windowColors = window.songUtils.applyShades(settings.windowShade, settings.boxShade);
-        this.showTitleBarColors();
+        window.electronAPI.setWindowColor(window.songUtils.applyShades(settings.windowShade, settings.boxShade).window);
         this.measureColumns();
         this.showShortcuts();
         window.electronAPI.notifySearch('interface', this.getInterface());
-    }
-
-    /** The windows that can lie under the system buttons are always dark. */
-    showTitleBarColors() {
-        const { window: color, 'on-window': onWindow } = this.windowColors;
-        window.electronAPI.setTitleBarColors({ color, symbolColor: this.titleBarCovered ? '#e0e0e0' : onWindow });
     }
 
     /** What the search window shares with this one. */
@@ -919,10 +912,7 @@ class MP3CategoryPlayer {
             this.centerCurrentSong();
         });
 
-        watchBarWindows(covered => {
-            this.titleBarCovered = covered;
-            if (this.windowColors) this.showTitleBarColors();
-        });
+        setUpTitleBar();
         new ResizeObserver(() => this.fitDownloadHeader()).observe(document.querySelector('#backupModal .modal-header'));
 
         // Task 21: Moved up for reliability

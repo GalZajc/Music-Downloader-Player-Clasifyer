@@ -2101,8 +2101,6 @@ button {
     align-items: center;
     gap: 7px;
     padding-left: 9px;
-    /* room for the system buttons */
-    padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
     background-color: var(--window);
     -webkit-app-region: drag;
     user-select: none;
@@ -2122,13 +2120,14 @@ button {
     opacity: 0.7;
 }
 
-#titleButtons {
+#titleButtons,
+#windowButtons {
     display: flex;
     align-self: stretch;
     -webkit-app-region: no-drag;
 }
 
-#titleButtons button {
+:is(#titleButtons, #windowButtons) button {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2140,11 +2139,11 @@ button {
     background-color: transparent;
 }
 
-#titleButtons button[hidden] {
+:is(#titleButtons, #windowButtons) button[hidden] {
     display: none;
 }
 
-#titleButtons button:hover {
+:is(#titleButtons, #windowButtons) button:hover {
     background-color: color-mix(in srgb, var(--on-window) 13%, var(--window));
 }
 
@@ -2152,9 +2151,35 @@ button {
     color: var(--blue);
 }
 
-#titleButtons :is(svg, img) {
-    width: 18px;
-    height: 18px;
+#windowButtons {
+    margin-left: -7px; /* no gap */
+}
+
+#windowButtons button {
+    color: var(--on-window);
+}
+
+#windowButtons #closeWindowBtn:hover {
+    color: #fff;
+    background-color: #c42b1c;
+}
+
+#windowButtons svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+}
+
+/* The sign of the button that opens a window, in the heading of that window */
+.window-sign {
+    width: 16px;
+    height: 16px;
+    vertical-align: -3px;
+    color: var(--blue);
+}
+
+:is(#titleButtons :is(svg, img), .window-sign) {
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
@@ -2162,7 +2187,12 @@ button {
     stroke-linejoin: round;
 }
 
-#titleButtons .filled {
+#titleButtons :is(svg, img) {
+    width: 18px;
+    height: 18px;
+}
+
+:is(#titleButtons, .window-sign) .filled {
     fill: currentColor;
     stroke: none;
 }
@@ -2455,7 +2485,7 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     border-radius: 2px;
 }
 
-/* Windows as high as the program, see barWindows.js. Where the title bar is under them, they move the program instead */
+/* Windows as high as the program. They lie over the title bar with its buttons and move the program instead of it */
 .modal-content.in-bar {
     position: absolute;
     inset: calc(-1 * var(--bar)) 0 0 !important;
@@ -2480,17 +2510,12 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
 .in-bar > .modal-header {
     flex: none;
     min-height: var(--bar);
-    padding-right: calc(6px + var(--system-buttons, 0px));
 }
 
 .in-bar > .modal-header .modal-subtitle {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.in-bar > .languages {
-    margin-right: var(--system-buttons, 0px);
 }
 
 /* The shade of a window above them begins below the title bar */
