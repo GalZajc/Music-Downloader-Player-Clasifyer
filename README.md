@@ -18,6 +18,7 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 - the title bar has buttons for downloading (`Ctrl+D`), a new permutation (`Ctrl+P`), the search (`Ctrl+F`) and the settings
 - the settings choose the language (Slovenian or English; at first the one of the system), hide the Prev / Play / Next icons, can move the buttons from the title bar into a frame with text, show the progress row with a frame around the columns, and keep the custom value fields visible
 - they also set the look: shade of the window and of the boxes, dark or plain columns, equal or fitted column widths, blue title bar buttons, and 16:9 or square pictures in the miniplayer, on the main page and in the search table
+- Auto Next, Normalize and Mono start checked or not, as chosen in the settings
 - changing the music directory and importing or exporting classifications are in the settings too
 - every shortcut can be changed or removed there; all choices are kept in `Config.json`
 

@@ -555,7 +555,7 @@
         const count = countEdits();
         const answer = count === 0 ? 'alternate' : await window.appDialogs.choose(
             count === 1 ? 'Do you want to save 1 change?' : `Do you want to save ${count} changes?`,
-            { title: 'Close search', confirmLabel: 'Save changes', alternateLabel: 'Discard' }
+            { title: 'Close search', confirmLabel: 'Save changes', alternateLabel: 'Discard', alternateRefuses: true }
         );
         const close = answer === 'alternate' || (answer === 'primary' && await save());
         closing = false;

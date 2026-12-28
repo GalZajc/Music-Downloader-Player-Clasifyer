@@ -304,7 +304,9 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     await page.locator('#closeWindowBtn').click();
     await page.locator('#appMessageDialog[open]').waitFor();
     assert.equal(await page.locator('#appMessageDialogText').textContent(), 'Do you want to save 2 changes?');
-    await shot(page, 'close');
+    assert.deepEqual(await page.locator('#appMessageDialog .modal-footer button').evaluateAll(items => items.map(item => [item.textContent, getComputedStyle(item).backgroundColor]).slice(0, 2)),
+        [['Save changes', 'rgb(76, 175, 80)'], ['Discard', 'rgb(244, 67, 54)']]);
+    await page.locator('#appMessageDialog').screenshot(process.env.SHOTS ? { path: path.join(process.env.SHOTS, 'close.png') } : {});
     await page.locator('#appMessageDialogCancel').click();
     assert.equal(electron.windows().length, 2);
     await Promise.all([
@@ -796,6 +798,42 @@ test('Look of the window, fitting the height and the settings behind them', { ti
     const saved = JSON.parse(fs.readFileSync(path.join(fixture.app, 'Config.json'), 'utf8'));
     assert.deepEqual([saved.windowShade, saved.boxShade, saved.darkColumns, saved.miniPictureShape], [0.1, 0.2, false, 'square']);
 
+    // Auto Next, Normalize and Mono start as chosen; the choice does not touch the present ones
+    const starts = () => page.evaluate(() => ['autoNextCheck', 'normalizeCheck', 'monoCheck'].map(id => document.getElementById(id).checked));
+    assert.deepEqual(await starts(), [true, true, false]);
+    await settings(async () => {
+        await setting('startAutoNext').uncheck();
+        await setting('startNormalize').uncheck();
+        await setting('startMono').check();
+        await shot(page, 'settings-starts');
+    });
+    assert.deepEqual(await starts(), [true, true, false]);
+    await page.waitForTimeout(300); // the file is written
+    assert.equal(readConfig(fixture).startMono, true);
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('monoCheck').checked);
+    assert.deepEqual(await starts(), [false, false, true]);
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+
+    // The answers in all popups: first the green one, then the red one
+    const answers = await page.evaluate(() => [...document.querySelectorAll('.modal-footer')]
+        .map(footer => [...footer.querySelectorAll('button')].filter(button => button.matches('.accept-btn, .reject-btn')))
+        .filter(buttons => buttons.length).map(buttons => buttons.map(button => getComputedStyle(button).backgroundColor)));
+    assert.ok(answers.length >= 7);
+    for (const colors of answers) assert.deepEqual([...colors].sort().reverse(), colors, String(colors));
+    assert.deepEqual(new Set(answers.flat()), new Set(['rgb(76, 175, 80)', 'rgb(244, 67, 54)']));
+    if (process.env.SHOTS) {
+        for (const name of ['importModeModal', 'ytCredsModal', 'removeItem', 'copyConfigs']) {
+            await page.evaluate(id => { const item = document.getElementById(id); item.showModal ? item.showModal() : (item.style.display = 'flex'); }, name);
+            await shot(page, name);
+            await page.evaluate(id => { const item = document.getElementById(id); item.close ? item.close() : (item.style.display = ''); }, name);
+        }
+        await page.evaluate(() => { void window.appDialogs.confirm('Replace?', { confirmLabel: 'Replace' }); });
+        await shot(page, 'confirm');
+        await page.keyboard.press('Escape');
+    }
+
     // Miniplayer without a frame and with a square picture
     await page.keyboard.press('m');
     await page.waitForFunction(() => document.body.dataset.mode === 'mini');
@@ -1172,7 +1210,7 @@ test('Sortings: own and general ones, the menus with their bins and what is only
         await page.locator('#removeItem').waitFor();
         return page.locator('#removeItemList label');
     };
-    const accept = page.locator('#removeItem .danger-btn');
+    const accept = page.locator('#removeItem .accept-btn');
     const exportAs = async name => {
         const file = path.join(folder, name);
         fs.rmSync(file, { force: true });

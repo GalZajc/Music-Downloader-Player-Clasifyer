@@ -20,6 +20,10 @@
         cancel.textContent = t(options.cancelLabel ?? 'Cancel');
         alternate.hidden = !options.alternateLabel;
         alternate.textContent = t(options.alternateLabel ?? '');
+        // The red button refuses; that is Cancel, unless the other one throws something away
+        const refuses = Boolean(options.alternateRefuses);
+        alternate.classList.toggle('reject-btn', refuses);
+        cancel.classList.toggle('reject-btn', !refuses);
 
         // A dismissed confirmation is always cancellation. Avoid retaining the
         // return value from a previous confirmation accepted with OK.

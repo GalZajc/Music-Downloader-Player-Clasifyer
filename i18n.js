@@ -48,6 +48,7 @@
         'Show Prev / Play / Next below the timeline': 'Pod časovnico pokaži gumbe Nazaj / Predvajaj / Naprej',
         'Show the buttons with text in a frame at the top instead of in the title bar': 'Gumbe z besedilom pokaži v okvirčku na vrhu namesto v naslovni letvi',
         'Show the progress row and a frame around the classification columns': 'Pokaži vrstico z napredkom in okvir okoli stolpcev s klasifikacijami',
+        'Checked when the program starts:': 'Obkljukano ob zagonu programa:',
         'Always show the custom value fields, not only when Other is chosen': 'Polja za svojo vrednost pokaži vedno, ne samo ob izbiri »Drugo«',
         'Miniplayer': 'Miniplayer',
         'Fit the window to the columns': 'Prilagodi širino okna stolpcem',

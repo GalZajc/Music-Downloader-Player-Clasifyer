@@ -2,6 +2,9 @@
 const SEEK_SECONDS = 5; // same as in the search window
 const DEFAULT_SETTINGS = {
     language: '',                   // like the system
+    startAutoNext: true,            // the three check boxes below the timeline when the program starts
+    startNormalize: true,
+    startMono: false,
     showTransportButtons: true,
     toolbarInWindow: false,
     blueTitleButtons: false,
@@ -154,6 +157,7 @@ class MP3CategoryPlayer {
         await this.loadClassificationConfig();
         this.fitWindowToColumns();
         this.setupEventListeners();
+        this.setStartOptions();
         this.setupMediaKeys();
         this.setupAudioEvents();
         this.setupSearchWindow();
@@ -211,6 +215,15 @@ class MP3CategoryPlayer {
         this.measureColumns();
         this.showShortcuts();
         window.electronAPI.notifySearch('interface', this.getInterface());
+    }
+
+    setStartOptions() {
+        const { startAutoNext, startNormalize, startMono } = this.getSettings();
+        for (const [id, checked] of [['autoNextCheck', startAutoNext], ['normalizeCheck', startNormalize], ['monoCheck', startMono]]) {
+            const box = document.getElementById(id);
+            box.checked = checked;
+            box.dispatchEvent(new Event('change'));
+        }
     }
 
     /** What the search window shares with this one. */

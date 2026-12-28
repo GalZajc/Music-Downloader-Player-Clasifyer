@@ -68,7 +68,7 @@ function createItemMenu({ menu, button, getItems, extra }) {
     When every copy goes, nothing is left for the menu either. */
 function askRemoval(name, copies) {
     const dialog = document.getElementById('removeItem');
-    const accept = dialog.querySelector('.danger-btn');
+    const accept = dialog.querySelector('.accept-btn');
     const box = (label, checked) => {
         const row = document.createElement('label');
         row.className = 'playlist-item checkbox-item';
@@ -92,6 +92,8 @@ function askRemoval(name, copies) {
     dialog.querySelector('h2').textContent = tf('Remove "{0}"?', name);
     document.getElementById('removeItemList').replaceChildren(...boxes.map(({ row }) => row), hide.row);
     update();
+    // Enter on a check box must not delete anything
+    dialog.onkeydown = event => { if (event.key === 'Enter' && event.target.type === 'checkbox') event.preventDefault(); };
     dialog.returnValue = '';
     dialog.showModal();
     return new Promise(done => dialog.addEventListener('close', () => done(dialog.returnValue === 'remove'

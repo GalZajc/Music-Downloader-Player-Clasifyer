@@ -122,6 +122,11 @@
             <button data-language="en" data-no-translation title="English"><img src="assets/en.svg" alt="English"></button>
             <button id="closeSettings" title="Close"><svg viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
         </div>
+        <div class="setting-row"><span>Checked when the program starts:</span>
+            <label><input type="checkbox" data-setting="startAutoNext"> <span>Auto Next</span></label>
+            <label><input type="checkbox" data-setting="startNormalize"> <span>Normalize</span></label>
+            <label><input type="checkbox" data-setting="startMono"> <span>Mono</span></label>
+        </div>
         <label><input type="checkbox" id="transportCheck" data-setting="showTransportButtons"> <span>Show Prev / Play / Next below the timeline</span></label>
         <label><input type="checkbox" id="toolbarCheck" data-setting="toolbarInWindow"> <span>Show the buttons with text in a frame at the top instead of in the title bar</span></label>
         <label><input type="checkbox" data-setting="blueTitleButtons"> <span>Blue background of the buttons in the title bar</span></label>
@@ -241,8 +246,8 @@
             <header class="modal-header"><h2 data-no-translation></h2></header>
             <div id="removeItemList" data-no-translation></div>
             <footer class="modal-footer">
-                <button value="">Cancel</button>
-                <button class="danger-btn" value="remove">Remove</button>
+                <button class="accept-btn" value="remove">Remove</button>
+                <button class="reject-btn" value="">Cancel</button>
             </footer>
         </form>
     </dialog>
@@ -254,8 +259,8 @@
             <label class="playlist-item checkbox-item header-row"><input type="checkbox" id="copyConfigsAll"> <span>Select All</span></label>
             <div id="copyConfigsList" class="playlist-list"></div>
             <footer class="modal-footer">
-                <button value="">Don't copy</button>
-                <button class="primary-btn" value="copy">Copy</button>
+                <button class="accept-btn" value="copy">Copy</button>
+                <button class="reject-btn" value="">Don't copy</button>
             </footer>
         </form>
     </dialog>
@@ -288,7 +293,7 @@
                 </div>
             </div>
             <div class="modal-footer" style="justify-content: flex-end;">
-                <button id="confirmPlaylistsBtn">Confirm</button>
+                <button id="confirmPlaylistsBtn" class="accept-btn">Confirm</button>
             </div>
         </div>
     </div>
@@ -321,7 +326,7 @@
                 </div>
             </div>
             <div class="modal-footer" style="justify-content: flex-end;">
-                <button id="confirmSongsBtn">Confirm</button>
+                <button id="confirmSongsBtn" class="accept-btn">Confirm</button>
             </div>
         </div>
     </div>
@@ -384,8 +389,8 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button id="setupStartBtn">Start</button>
-                <button id="setupCompleteBtn">Save Config & Start</button>
+                <button id="setupStartBtn" class="accept-btn">Start</button>
+                <button id="setupCompleteBtn" class="accept-btn">Save Config & Start</button>
             </div>
         </div>
     </div>
@@ -637,7 +642,7 @@
             </div>
             <div class="modal-footer">
                 <span style="flex: 1;"></span>
-                <button id="importModeCancelBtn">Cancel</button>
+                <button id="importModeCancelBtn" class="reject-btn">Cancel</button>
             </div>
         </div>
     </div>
@@ -664,8 +669,8 @@
                 <a href="#" id="ytCredsHelpLink" style="font-size: 11px; color: #00aaff; align-self: center;">How do I get an API key?</a>
                 <span style="flex: 1;"></span>
                 <button id="ytCredsGoogleBtn" type="button">Sign in with Google</button>
-                <button id="ytCredsSaveBtn" class="primary-btn">Save</button>
-                <button id="ytCredsCancelBtn">Cancel</button>
+                <button id="ytCredsSaveBtn" class="accept-btn">Save</button>
+                <button id="ytCredsCancelBtn" class="reject-btn">Cancel</button>
             </div>
         </div>
     </div>
@@ -677,9 +682,9 @@
             </header>
             <p id="appMessageDialogText" class="modal-body" tabindex="-1"></p>
             <footer class="modal-footer">
-                <button id="appMessageDialogCancel" type="submit" value="cancel">Cancel</button>
+                <button id="appMessageDialogConfirm" class="accept-btn" type="submit" value="ok">OK</button>
                 <button id="appMessageDialogAlternate" type="submit" value="alternate" hidden></button>
-                <button id="appMessageDialogConfirm" class="primary-btn" type="submit" value="ok">OK</button>
+                <button id="appMessageDialogCancel" type="submit" value="cancel">Cancel</button>
             </footer>
         </form>
     </dialog>
