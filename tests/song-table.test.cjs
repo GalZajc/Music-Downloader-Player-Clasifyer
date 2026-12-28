@@ -209,12 +209,14 @@ test('channel analysis keeps only the latest request and remembers results by fi
     const detected = [];
     const results = [];
     const detect = async file => { detected.push(path.basename(file)); await new Promise(done => setTimeout(done, 5)); return 'Stereo'; };
-    const settle = () => new Promise(done => setTimeout(done, 80));
+    const settle = async analyzer => { // however slow the disk is
+        while (analyzer.active.size || analyzer.queue.length) await new Promise(done => setTimeout(done, 10));
+    };
 
     const analyzer = new ChannelAnalyzer(cacheFile, id => results.push(id), detect);
     analyzer.request(songs.slice(0, 8));
     analyzer.request(songs.slice(10));
-    await settle();
+    await settle(analyzer);
     assert.deepEqual(detected.sort(), ['0.mp3', '1.mp3', '10.mp3', '11.mp3', '2.mp3']);
     assert.equal(results.length, 5);
     analyzer.stop();
@@ -224,7 +226,7 @@ test('channel analysis keeps only the latest request and remembers results by fi
     const reopened = new ChannelAnalyzer(cacheFile, () => {}, detect);
     assert.equal(reopened.known('song0'), 'Stereo');
     reopened.request(songs.slice(0, 3));
-    await settle();
+    await settle(reopened);
     reopened.stop();
     assert.deepEqual(detected, ['1.mp3']);
 });

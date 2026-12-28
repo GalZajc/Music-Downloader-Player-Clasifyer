@@ -563,11 +563,37 @@ test('Miniplayer, picture only, fitting the width and the look of the columns', 
     const mini = await bounds();
     const small = await rect('.player-group');
     const picture = await rect('#miniPicture');
-    assert.deepEqual([small.width, small.height], [player.width, player.height]);
+    assert.deepEqual([small.width, small.height], [player.width, player.height - 8]); // without the box around it
     assert.deepEqual([picture.y, picture.height], [small.y, small.height]);
     assert.deepEqual([mini.width, mini.height], [right(picture) + 5, small.height + 10]);
     for (const hidden of ['#titlebar', '#centerSongBtn', '.classification-column']) assert.equal(await page.locator(hidden).first().isVisible(), false);
     assert.equal(await page.locator('#pictureTimeline').isVisible(), false);
+
+    // The timeline follows the width of the window; the controls always fit; the width is remembered
+    const resize = async width => {
+        await electron.evaluate(({ BrowserWindow }, value) => {
+            const [window] = BrowserWindow.getAllWindows();
+            window.setSize(Math.max(value, window.getMinimumSize()[0]), window.getSize()[1]);
+        }, width);
+        await page.waitForTimeout(200);
+    };
+    for (const width of [900, 1]) {
+        await resize(width);
+        const [inside, clock, image, mono] = [await page.evaluate(() => innerWidth), await rect('#duration'), await rect('#miniPicture'), await rect('.checkbox-label:last-child')];
+        assert.equal(right(image), inside - 5);
+        assert.ok(Math.abs(image.x - 5 - right(clock)) <= 1, `${right(clock)} ${image.x}`);
+        assert.ok(right(mono) <= image.x - 4 && mono.y + mono.height <= image.y + image.height + 1);
+        await shot(page, `mini-${width}`);
+    }
+    await resize(700);
+    await page.keyboard.press('m');
+    await mode('normal');
+    assert.deepEqual(await bounds(), before);
+    await page.keyboard.press('m');
+    await mode('mini');
+    assert.equal((await bounds()).width, 700);
+    await electron.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setBounds(value), mini);
+    await page.waitForTimeout(150);
 
     // A click plays, a double click leaves the playing alone and shows only the picture
     await page.locator('#miniPicture').click();

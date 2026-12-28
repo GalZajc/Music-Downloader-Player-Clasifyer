@@ -3,7 +3,6 @@ const { ipcMain, screen } = require('electron');
 
 const TITLE_BAR = { color: '#1a1a1a', symbolColor: '#d3d3d3', height: 32 }; // height: --bar in styles.css; the colours follow the settings
 const NO_TITLE_BAR = { color: '#00000000', symbolColor: '#00000000', height: 1 }; // Windows cannot hide its buttons, only shrink them away
-const MINI_MIN_WIDTH = 420;
 const PICTURE_WIDTH = 384;              // when it is opened for the first time
 const PICTURE_MIN_WIDTH = 100;
 const DRAG_THRESHOLD = 4;               // pixels; the same in miniPlayer.js
@@ -14,6 +13,7 @@ let mode = 'normal';
 let normal = null;                      // { bounds, maximized } to return to
 let corner = null;                      // top right corner of the small window, kept while the app runs
 let pictureWidth = PICTURE_WIDTH;
+let miniWidth = { given: 0, chosen: 0 }; // chosen: when the user changed it; kept while the app runs
 let dragTimer = null;
 
 /** Moves the rectangle inside the screen it is mostly on. */
@@ -35,6 +35,7 @@ function rememberPlace() {
     }
     corner = { right: bounds.x + bounds.width, top: bounds.y };
     if (mode === 'picture') pictureWidth = bounds.width;
+    else if (bounds.width !== miniWidth.given) miniWidth.chosen = bounds.width;
 }
 
 function place(width, height) {
@@ -48,7 +49,7 @@ function setTitleBarColors({ color, symbolColor }) {
     if (mode === 'normal') window.setTitleBarOverlay(TITLE_BAR);
 }
 
-/** `size`: { width, height } of the miniplayer or { ratio } of the picture. */
+/** `size`: { width, minWidth, height } of the miniplayer or { ratio } of the picture. */
 function setMode(next, size) {
     if (next === 'normal' && mode === 'normal') return;
     stopDrag();
@@ -66,10 +67,12 @@ function setMode(next, size) {
         window.setMaximizable(false);
         window.setTitleBarOverlay(NO_TITLE_BAR);
         if (next === 'mini') {
-            const width = Math.ceil(size.width);
+            const minWidth = Math.ceil(size.minWidth);
+            const width = Math.max(minWidth, miniWidth.chosen || Math.ceil(size.width));
             const height = Math.ceil(size.height);
+            miniWidth.given = width;
             place(width, height);
-            window.setMinimumSize(Math.min(width, MINI_MIN_WIDTH), height);
+            window.setMinimumSize(minWidth, height);
             window.setMaximumSize(10000, height);
         } else {
             place(pictureWidth, Math.round(pictureWidth / size.ratio));

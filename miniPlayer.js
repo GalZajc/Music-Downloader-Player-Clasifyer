@@ -40,14 +40,19 @@ function createMiniPlayer({ getPictureUrl, getRatio, togglePlay, seek, onNormal 
     }
 
     let miniSize;
-    /** The player keeps its size; the picture is as high as the player. */
+    /** The player keeps its content without the box around it; the picture is as high as that. */
     function measure() {
-        const { width, height } = player.getBoundingClientRect();
+        const { width, height: boxHeight } = player.getBoundingClientRect();
+        const { paddingTop, paddingBottom, borderTopWidth, borderBottomWidth } = getComputedStyle(player);
+        const height = [paddingTop, paddingBottom, borderTopWidth, borderBottomWidth].reduce((rest, edge) => rest - parseFloat(edge), boxHeight);
         const gap = parseFloat(getComputedStyle(document.querySelector('.app-layout')).columnGap);
         const columns = parseFloat(document.body.style.getPropertyValue('--columns-width')) || width;
         const pictureWidth = Math.round(height * getRatio());
         box.style.setProperty('--mini-picture-width', `${pictureWidth}px`);
-        return { width: Math.min(width, columns) + pictureWidth + 3 * gap, height: height + 2 * gap };
+        const around = pictureWidth + 3 * gap;
+        const controls = player.querySelector('.control-section-inner');
+        const controlsWidth = controls.lastElementChild.getBoundingClientRect().right - controls.getBoundingClientRect().left;
+        return { width: Math.min(width, columns) + around, minWidth: controlsWidth + around, height: height + 2 * gap };
     }
 
     // Dragging moves the window, a click plays or pauses, a double click changes the shape

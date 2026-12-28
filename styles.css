@@ -182,7 +182,12 @@ body {
 .player-group {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
+    padding: 3px 5px;
+}
+
+.player-group .timeline-container {
+    margin-top: 0;
 }
 
 button {
@@ -2194,7 +2199,7 @@ body:has(.modal[style*="display"]:not([style*="display: none"])) #titleButtons b
     display: none !important;
 }
 
-.no-frame .main-container > .section:not(.classifications-section) {
+.no-frame:not([data-mode="mini"]) .main-container > .section:not(.classifications-section) {
     max-width: var(--columns-width);
 }
 
@@ -2234,8 +2239,8 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
 
 /* The player stands directly on the window */
 [data-mode="mini"] .main-container > .player-group {
-    max-width: none;
-    border-color: transparent;
+    padding: 0;
+    border: none;
     background: none;
     color: var(--on-window);
 }
