@@ -1,34 +1,34 @@
 /* The menu with saved permutation files. A file from another folder can be copied into the program's own one,
-   together with others that lie beside it. */
-function createConfigPicker({ button, getFolder, load }) {
+   together with others that lie beside it. `hidden` { has(name), set(name, value) } remembers the files that are not in the menu. */
+function createConfigPicker({ button, getFolder, load, hidden }) {
     const $ = id => document.getElementById(id);
-    const menu = $('configMenu');
     const dialog = $('copyConfigs');
     const list = $('copyConfigsList');
     const all = $('copyConfigsAll');
     const withoutExtension = name => name.replace(/\.json$/i, '');
 
     // -------------------------------------------------------------- menu
-    async function openMenu() {
-        const files = await window.electronAPI.listPermutationConfigs(await getFolder());
-        const entry = (text, choose) => {
-            const item = document.createElement('button');
-            item.textContent = text;
-            item.addEventListener('click', () => { menu.hidePopover(); void choose(); });
-            return item;
-        };
-        const saved = document.createElement('div');
-        saved.append(...files.map(file => entry(withoutExtension(file.name), () => load(file.path))));
-        menu.replaceChildren(saved, entry(t('Choose another file...'), pickOther));
-        const place = button.getBoundingClientRect();
-        menu.style.left = `${place.left}px`;
-        menu.style.bottom = `${innerHeight - place.top + 2}px`;
-        menu.style.maxHeight = `${place.top - 10}px`;
-        menu.showPopover();
+    createItemMenu({
+        menu: $('configMenu'),
+        button,
+        extra: [{ label: 'Choose another file...', choose: () => pickOther() }],
+        getItems: async () => (await window.electronAPI.listPermutationConfigs(await getFolder())).map(file => ({
+            label: withoutExtension(file.name),
+            hidden: hidden.has(file.name),
+            choose: () => load(file.path),
+            remove: () => remove(file),
+            restore: () => hidden.set(file.name, false)
+        }))
+    });
+
+    async function remove(file) {
+        const answer = await askRemoval(withoutExtension(file.name), [{ key: 'file', label: t('Delete the file (it goes to the Recycle Bin)') }]);
+        if (!answer) return;
+        if (!answer.file) return hidden.set(file.name, true);
+        const { error } = await window.electronAPI.trashConfig(file.path);
+        if (error) window.appDialogs.alert(`Could not delete the file: ${error}`);
+        else hidden.set(file.name, false); // a new file with this name is visible
     }
-    let openedBefore = false;           // a click on the button closes the menu before it arrives here
-    button.addEventListener('pointerdown', () => { openedBefore = menu.matches(':popover-open'); });
-    button.addEventListener('click', () => { if (!openedBefore) void openMenu(); openedBefore = false; });
 
     // -------------------------------------------------------------- another file
     async function pickOther() {

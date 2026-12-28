@@ -1502,6 +1502,7 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #startPermutationBtn,
 #createPermutationSubmitBtn,
 #ytCredsSaveBtn,
+.generate-btn,
 #saveBtn {
     background-color: #4CAF50 !important;
     /* Green */
@@ -1514,6 +1515,7 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #startPermutationBtn:hover,
 #createPermutationSubmitBtn:hover,
 #ytCredsSaveBtn:hover,
+.generate-btn:not(:disabled):hover,
 #saveBtn:not(:disabled):hover {
     background-color: #45a049 !important;
 }
@@ -2182,9 +2184,13 @@ button {
     background-color: #0056b3;
 }
 
+/* The title bar looks the same whatever is open below it */
+dialog::backdrop {
+    top: var(--bar, 0px);
+}
+
 /* While another window of the app is open, these would open a second one over it */
 body:has(.modal[style*="display"]:not([style*="display: none"])) #titleButtons button:not(#searchBtn) {
-    opacity: 0.4;
     pointer-events: none;
 }
 
@@ -2287,9 +2293,9 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
 /* Settings, like in Video Audio Image Viewer */
 #settings {
     width: min(570px, 94vw);
-    height: calc(100% - var(--bar));
+    height: 100%;
     max-height: none;
-    margin: var(--bar) auto 0;
+    margin: 0 auto;
     padding: 14px;
     border: 1px solid #454545;
     background-color: #202020;
@@ -2421,37 +2427,117 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
 }
 
 /* Permutation window: the choices, or a script when "Smart permutation" is checked */
+/* The whole window scrolls when something does not fit; only long scripts scroll on their own */
 #permutationModal .modal-body {
-    overflow-y: auto;
+    overflow: hidden auto;
+}
+
+#permutationModal .modal-content {
+    max-height: 100%;
+}
+
+#permutationModal .modal-content.in-bar {
+    height: auto;
+    max-height: none;
+}
+
+/* Thin bars, as in search.css */
+:is(#settings, #permutationModal .modal-body, .script-panel .script)::-webkit-scrollbar {
+    width: 3px;
+}
+
+:is(#settings, #permutationModal .modal-body, .script-panel .script)::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+:is(#settings, #permutationModal .modal-body, .script-panel .script)::-webkit-scrollbar-thumb {
+    background: #777;
+    border-radius: 2px;
+}
+
+/* Windows as high as the program, see barWindows.js. Where the title bar is under them, they move the program instead */
+.modal-content.in-bar {
+    position: absolute;
+    inset: calc(-1 * var(--bar)) 0 0 !important;
+}
+
+.modal-content.full-bleed-modal.in-bar {
+    height: auto !important;
+}
+
+.in-bar {
+    -webkit-app-region: no-drag;
+}
+
+.in-bar > :is(.modal-header, .languages) {
+    -webkit-app-region: drag;
+}
+
+.in-bar > :is(.modal-header, .languages) :is(button, span[class^="close"]) {
+    -webkit-app-region: no-drag;
+}
+
+.in-bar > .modal-header {
+    flex: none;
+    min-height: var(--bar);
+    padding-right: calc(6px + var(--system-buttons, 0px));
+}
+
+.in-bar > .modal-header .modal-subtitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.in-bar > .languages {
+    margin-right: var(--system-buttons, 0px);
+}
+
+/* The shade of a window above them begins below the title bar */
+.modal-content.in-bar::before {
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 auto;
+    height: var(--bar);
+    pointer-events: none;
+}
+
+body:has(dialog[open]) .modal-content.in-bar::before {
+    content: "";
+    background: rgb(0 0 0 / 50%);
+}
+
+.modal:has(~ .modal[style*="display"]:not([style*="display: none"])) .modal-content.in-bar::before {
+    content: "";
+    background: rgb(0 0 0 / 80%);
 }
 
 #manualFilters {
     display: flex;
-    flex: 0 1 auto;
+    flex-shrink: 0;
     flex-direction: column;
     gap: 5px;
-    min-height: 220px;
 }
 
-/* In a low window the columns shrink and scroll */
-#manualFilters .filter-options {
-    display: flex;
-    flex: 0 1 auto;
-    flex-direction: column;
-    min-height: 0;
+#manualFilters .horizontal-scroll,
+#permutationContent .column-content {
+    overflow: visible;
 }
 
-#manualFilters .horizontal-scroll {
-    height: auto;
-    min-height: 0;
-}
-
+#manualFilters .horizontal-scroll,
 #permutationContent {
     height: auto;
 }
 
-#manualFilters > :not(.filter-options) {
-    flex-shrink: 0;
+/* In a narrow window the columns get narrower */
+#permutationContent {
+    flex: 1;
+    min-width: 0;
+}
+
+#permutationContent .classification-column {
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 #manualFilters[inert] {
@@ -2462,6 +2548,11 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     margin-left: auto;
 }
 
+#smartRow,
+#sortRow {
+    min-height: 21px; /* the row does not grow when the menu appears in it */
+}
+
 #smartRow {
     display: flex;
     flex-shrink: 0;
@@ -2470,7 +2561,7 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     width: max-content;
 }
 
-#smartPanel:not([hidden]) {
+.script-panel:not([hidden]) {
     display: flex;
     flex-shrink: 0;
     flex-direction: column;
@@ -2480,11 +2571,12 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     min-width: 100%;
 }
 
-#smartPanel textarea {
+.script-panel textarea {
     field-sizing: content; /* as high as the text */
+    flex-shrink: 0;
     width: 100%;
-    max-height: 30vh;
     padding: 4px 5px;
+    overflow: hidden;
     resize: none;
     font: inherit;
     color-scheme: dark;
@@ -2494,11 +2586,13 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     border-radius: 3px;
 }
 
-#smartPanel #smartScript {
+.script-panel .script {
+    max-height: 30vh;
+    overflow-y: auto;
     font-family: Consolas, monospace;
 }
 
-#smartPanel label {
+.script-panel label:not([hidden]) {
     display: flex;
     align-items: center;
     gap: 5px;
@@ -2515,15 +2609,15 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     flex-shrink: 0;
 }
 
-#smartStatus {
+.script-status {
     color: #aaa;
 }
 
-#smartStatus.error {
+.script-status.error {
     color: #ff7b6e;
 }
 
-#configMenu {
+.item-menu {
     inset: auto;
     padding: 2px;
     color: #e0e0e0;
@@ -2533,35 +2627,88 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     box-shadow: 0 6px 18px rgb(0 0 0 / 55%);
 }
 
-#configMenu:popover-open {
+.item-menu:popover-open {
     display: flex;
     flex-direction: column;
 }
 
-#configMenu > div {
+.item-menu > div {
     overflow-y: auto;
 }
 
-#configMenu button {
+.item-menu button {
     display: block;
-    width: 100%;
+    flex: 1;
     padding: 3px 6px !important;
     text-align: left;
     background: none;
     border: none;
 }
 
-#configMenu button:hover {
+.item-menu button:hover {
     background: #44515c;
 }
 
-#configMenu > button {
+.item-menu > button {
     flex-shrink: 0;
     border-top: 1px solid #555;
     border-radius: 0;
 }
 
-#copyConfigs {
+.item-row {
+    display: flex;
+    align-items: center;
+}
+
+.item-menu .item-icon {
+    flex: none;
+    margin-left: 12px;
+    opacity: 0.45;
+}
+
+.item-menu .item-icon:hover {
+    opacity: 1;
+}
+
+.item-icon svg {
+    display: block;
+    height: 12px;
+    fill: currentColor;
+}
+
+.item-row.hidden-item > button:first-child {
+    opacity: 0.5;
+}
+
+/* Sortings for every permutation */
+.item-row.general > button,
+#sortingBtn.general {
+    color: #6cb6ff;
+}
+
+#sortRow {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+#sortRow label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+#sortRow [hidden] {
+    display: none;
+}
+
+#sortingName {
+    width: 200px;
+    margin: 0;
+}
+
+.list-dialog {
     width: min(420px, 94vw);
     max-height: 80vh;
     margin: auto;
@@ -2573,22 +2720,22 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     color-scheme: dark;
 }
 
-#copyConfigs::backdrop {
+.list-dialog::backdrop {
     background: rgb(0 0 0 / 50%);
 }
 
-#copyConfigs form {
+.list-dialog form {
     display: flex;
     flex-direction: column;
     max-height: calc(80vh - 2px);
 }
 
-#copyConfigs p {
+.list-dialog p {
     padding: 8px 10px;
     line-height: 1.4;
 }
 
-#copyConfigs .playlist-item {
+.list-dialog .playlist-item {
     flex-shrink: 0;
     gap: 3px;
     padding: 5px 10px;
@@ -2596,14 +2743,14 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
     user-select: none;
 }
 
-#copyConfigs .playlist-item input {
+.list-dialog .playlist-item input {
     margin: 0 5px 0 0;
 }
 
-#copyConfigs .playlist-list {
+.list-dialog .playlist-list {
     padding: 0;
 }
 
-#copyConfigs .modal-footer {
+.list-dialog .modal-footer {
     justify-content: flex-end;
 }

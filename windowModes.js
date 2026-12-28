@@ -1,7 +1,7 @@
 /* The three shapes of the main window: normal, miniplayer (player and picture) and picture only. */
 const { ipcMain, screen } = require('electron');
 
-const TITLE_BAR = { color: '#1a1a1a', symbolColor: '#d3d3d3', height: 32 }; // height: --bar in styles.css; the colours follow the settings
+const TITLE_BAR = { color: '#00000000', symbolColor: '#d3d3d3', height: 32 }; // the page shows through; height: --bar in styles.css
 const NO_TITLE_BAR = { color: '#00000000', symbolColor: '#00000000', height: 1 }; // Windows cannot hide its buttons, only shrink them away
 const PICTURE_WIDTH = 384;              // when it is opened for the first time
 const PICTURE_MIN_WIDTH = 100;
@@ -44,7 +44,7 @@ function place(width, height) {
 }
 
 function setTitleBarColors({ color, symbolColor }) {
-    Object.assign(TITLE_BAR, { color, symbolColor });
+    TITLE_BAR.symbolColor = symbolColor;
     window.setBackgroundColor(color);
     if (mode === 'normal') window.setTitleBarOverlay(TITLE_BAR);
 }

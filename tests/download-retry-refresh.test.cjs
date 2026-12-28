@@ -81,6 +81,7 @@ function fixture() {
         selectedPlaylists: null,
         selectedSongs: null,
         smartPermutation: { enabled: false },
+        sortings: { random: true },
         updateStats() {},
         closePermutationModal() {},
         playCurrentSong() { this.playCount = (this.playCount || 0) + 1; },

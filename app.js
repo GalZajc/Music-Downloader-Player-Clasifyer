@@ -116,10 +116,20 @@ class MP3CategoryPlayer {
             getSettings: () => this.getSettings(),
             getManualChoice: () => this.getManualChoice()
         });
+        this.sortings = createSortings({
+            getLibrary: () => this.getLibrarySnapshot(),
+            getSettings: () => this.getSettings(),
+            getChosenSongs: () => this.getChosenSongs(),
+            getId: (name) => this.getSongIdentifier(name),
+            getContext: () => this.smartPermutation.enabled ? this.smartPermutation.state.prompt.trim() : '',
+            hidden: this.hiddenItems('hiddenSortings'),
+            file: this.permutationFile()
+        });
         this.configPicker = createConfigPicker({
             button: document.getElementById('importConfigBtn'),
             getFolder: () => this.getPortableDir(this.PERMUTATIONS_DIR_NAME),
-            load: (file) => this.importConfigFromPath(file)
+            load: (file) => this.importConfigFromPath(file),
+            hidden: this.hiddenItems('hiddenPermutations')
         });
         i18n.onChange(() => this.showLanguage());
 
@@ -185,7 +195,7 @@ class MP3CategoryPlayer {
         i18n.setLanguage(settings.language);
         document.getElementById('transportButtons').hidden = !settings.showTransportButtons;
         document.getElementById('toolbar').hidden = !settings.toolbarInWindow;
-        document.getElementById('smartWish').spellcheck = settings.markSpelling;
+        for (const id of ['smartWish', 'sortWish']) document.getElementById(id).spellcheck = settings.markSpelling;
         for (const id of ['downloadMusicBtn', 'createPermutationBtn']) document.getElementById(id).hidden = settings.toolbarInWindow;
         for (const [name, active] of Object.entries({
             'no-frame': !settings.showClassificationFrame,
@@ -194,11 +204,17 @@ class MP3CategoryPlayer {
             'fit-columns': settings.fitColumnWidths,
             'blue-buttons': settings.blueTitleButtons
         })) document.body.classList.toggle(name, active);
-        const colors = window.songUtils.applyShades(settings.windowShade, settings.boxShade);
-        window.electronAPI.setTitleBarColors({ color: colors.window, symbolColor: colors['on-window'] });
+        this.windowColors = window.songUtils.applyShades(settings.windowShade, settings.boxShade);
+        this.showTitleBarColors();
         this.measureColumns();
         this.showShortcuts();
         window.electronAPI.notifySearch('interface', this.getInterface());
+    }
+
+    /** The windows that can lie under the system buttons are always dark. */
+    showTitleBarColors() {
+        const { window: color, 'on-window': onWindow } = this.windowColors;
+        window.electronAPI.setTitleBarColors({ color, symbolColor: this.titleBarCovered ? '#e0e0e0' : onWindow });
     }
 
     /** What the search window shares with this one. */
@@ -458,6 +474,34 @@ class MP3CategoryPlayer {
         this.config.songDurations = this.songDurations;
         this.config.songPeaks = this.songPeaks;
         await window.electronAPI.saveConfig(this.config);
+    }
+
+    /** Things that the user removed only from a menu; kept in the config under `key`. */
+    hiddenItems(key) {
+        return {
+            has: id => Boolean(this.config[key]?.includes(id)),
+            set: (id, hidden) => {
+                const others = (this.config[key] ?? []).filter(other => other !== id);
+                this.config[key] = hidden ? [...others, id] : others;
+                return this.saveConfig();
+            }
+        };
+    }
+
+    /** The permutation file that was imported or exported last. */
+    permutationFile() {
+        const getPath = () => this.config.lastPermutationFile ?? '';
+        return {
+            get name() { return getPath().split(/[\\/]/).pop().replace(/\.json$/i, ''); },
+            /** `edit(data)` changes the content of the file. */
+            async change(edit) {
+                const text = getPath() && await window.electronAPI.readFile(getPath());
+                if (!text) return;
+                const data = JSON.parse(text);
+                edit(data);
+                await window.electronAPI.saveCSV(getPath(), JSON.stringify(data, null, 2));
+            }
+        };
     }
 
     // ---------------------------------------------------------------------
@@ -875,6 +919,10 @@ class MP3CategoryPlayer {
             this.centerCurrentSong();
         });
 
+        watchBarWindows(covered => {
+            this.titleBarCovered = covered;
+            if (this.windowColors) this.showTitleBarColors();
+        });
         new ResizeObserver(() => this.fitDownloadHeader()).observe(document.querySelector('#backupModal .modal-header'));
 
         // Task 21: Moved up for reliability
@@ -2661,26 +2709,25 @@ class MP3CategoryPlayer {
                 .map(c => c.dataset.value)]));
     }
 
-    async createPermutation() {
-        let filteredSongs;
-        if (this.smartPermutation.enabled) {
-            try {
-                const { ids } = await this.smartPermutation.select();
-                filteredSongs = this.allSongNames.map(s => s.name).filter(name => ids.has(this.getSongIdentifier(name)));
-            } catch (error) {
-                window.appDialogs.alert(error.message);
-                return;
-            }
-        } else {
-            filteredSongs = await this.filterByChoices();
-        }
+    /** Names of the songs for the permutation, not yet shuffled or sorted. */
+    async getChosenSongs() {
+        if (!this.smartPermutation.enabled) return this.filterByChoices();
+        const { ids } = await this.smartPermutation.select();
+        return this.allSongNames.map(s => s.name).filter(name => ids.has(this.getSongIdentifier(name)));
+    }
 
-        if (filteredSongs.length === 0) {
-            window.appDialogs.alert('No songs match these criteria.');
+    async createPermutation() {
+        let songs;
+        try {
+            songs = await this.getChosenSongs();
+            if (songs.length === 0) throw new Error('No songs match these criteria.');
+            songs = this.sortings.random ? this.shuffleArray(songs) : await this.sortings.sort(songs);
+        } catch (error) {
+            window.appDialogs.alert(error.message);
             return;
         }
 
-        this.songPermutation = this.shuffleArray(filteredSongs);
+        this.songPermutation = songs;
         this.currentSongIndex = 0;
         this.closePermutationModal();
 
@@ -2804,7 +2851,8 @@ class MP3CategoryPlayer {
             selectedSongs: [...this.selectedSongs ?? []],
             minDuration: document.getElementById('minDuration')?.value,
             maxDuration: document.getElementById('maxDuration')?.value,
-            ...this.smartPermutation.state
+            ...this.smartPermutation.state,
+            ...this.sortings.state
         }, null, 2);
         const permDir = await this.getPortableDir(this.PERMUTATIONS_DIR_NAME);
         const lastInDir = this.config.lastPermutationFile && this.isInsideDir(this.config.lastPermutationFile, permDir);
@@ -2819,6 +2867,7 @@ class MP3CategoryPlayer {
             if (success) {
                 // Saved somewhere else? Keep a copy in the portable folder and remember that one.
                 this.config.lastPermutationFile = await this.ensureCopyInDir(result.filePath, this.PERMUTATIONS_DIR_NAME);
+                this.hiddenItems('hiddenPermutations').set(this.config.lastPermutationFile.split(/[\\/]/).pop(), false);
                 await this.saveConfig();
             }
         }
@@ -2863,6 +2912,7 @@ class MP3CategoryPlayer {
             this.selectedSongs = data.selectedSongs?.length ? new Set(data.selectedSongs) : null;
             this.updateSelectedSongsCount();
             this.smartPermutation.state = data;
+            await this.sortings.load(data);
 
             if (data.minDuration !== undefined) {
                 const el = document.getElementById('minDuration');

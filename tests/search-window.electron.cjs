@@ -10,7 +10,7 @@ const { _electron } = require('playwright');
 
 const APP = path.resolve(__dirname, '..');
 const APP_FILES = ['main.js', 'preload.js', 'app.js', 'appDialogs.js', 'songUtils.js', 'ytBackup.js', 'takeoutManager.js', 'youtubeOAuth.js',
-    'playlistTransaction.js', 'searchWindow.js', 'songTable.js', 'videoDetails.js', 'thumbnails.js', 'audioChannels.js', 'searchPreload.js', 'search.js', 'i18n.js', 'shortcuts.js', 'settingsDialog.js', 'miniPlayer.js', 'windowModes.js', 'smartPermutation.js', 'configPicker.js', 'songFacts.js', 'aiPrograms.js', 'index.html',
+    'playlistTransaction.js', 'searchWindow.js', 'songTable.js', 'videoDetails.js', 'thumbnails.js', 'audioChannels.js', 'searchPreload.js', 'search.js', 'i18n.js', 'shortcuts.js', 'settingsDialog.js', 'miniPlayer.js', 'windowModes.js', 'barWindows.js', 'scriptEditor.js', 'smartPermutation.js', 'itemMenu.js', 'sortings.js', 'sortingFiles.js', 'configPicker.js', 'songFacts.js', 'aiPrograms.js', 'index.html',
     'search.html', 'styles.css', 'search.css', 'classification_config.json', 'placeholder.png', 'package.json'];
 const SONGS = [ // title, id, FFmpeg source
     ['Avril _ Runaway (Live)', 'AAAAAAAAAAA', 'sine=f=440:d=6'],
@@ -420,23 +420,43 @@ test('Title bar buttons, settings, shortcuts and both languages', { timeout: 580
     assert.deepEqual(await page.locator('#titleButtons button').evaluateAll(items => items.map(item => item.title)),
         ['(Ctrl+D) Download music', '(Ctrl+P) Create permutation', '(Ctrl+F) Search songs', 'Settings']);
 
-    // Shortcuts open the windows, but not one over the other
+    // Shortcuts open the windows, but not one over the other; the title bar looks the same all the time
+    await page.mouse.move(300, 400);
+    // Windows may reach into it, but what is beside them does not change
+    const barPicture = async () => {
+        await page.waitForTimeout(250); // hover colours fade
+        return (await page.screenshot({ clip: { x: 0, y: 0, width: 20, height: 32 } })).toString('base64');
+    };
+    const plainBar = await barPicture();
+    const inBar = selector => page.locator(selector).evaluate(element => {
+        const { top, bottom, right } = element.getBoundingClientRect();
+        const system = innerWidth - parseFloat(getComputedStyle(document.getElementById('titlebar')).paddingRight);
+        const close = element.querySelector('[class^="close"], #closeSettings').getBoundingClientRect();
+        return { whole: top === 0 && bottom === innerHeight, reaches: right > system, free: close.right <= system };
+    });
     await page.keyboard.press('Control+d');
     await page.locator('#backupModal').waitFor();
+    assert.ok(await barPicture() === plainBar, 'title bar with the download window');
+    assert.deepEqual(await inBar('#backupModal .modal-content'), { whole: true, reaches: true, free: true });
     await page.waitForFunction(() => document.getElementById('backupStatus').textContent.startsWith('Loaded '));
     await page.keyboard.press('Control+p');
     assert.equal(await page.locator('#permutationModal').isVisible(), false);
     assert.equal(await button('permutation').evaluate(item => getComputedStyle(item).pointerEvents), 'none');
-    const bar = await page.locator('#titlebar').boundingBox();
-    assert.ok((await page.locator('#backupModal .close-backup, #backupModal .close').first().boundingBox()).y >= bar.height);
     await closeModal('backupModal');
     await page.keyboard.press('Control+p');
     await page.locator('#permutationModal').waitFor();
+    assert.ok(await barPicture() === plainBar, 'title bar with the permutation window');
     await closeModal('permutationModal');
 
     // Settings
     await page.locator('label[for="Category_Rock"]').click();
     await button('settings').click();
+    await page.mouse.move(300, 400);
+    await shot(page, 'settings-bar');
+    assert.ok(await barPicture() === plainBar, 'title bar with the settings');
+    const settingsBar = await inBar('#settings');
+    assert.deepEqual([settingsBar.whole, settingsBar.free], [true, true]);
+    assert.equal(await page.locator('#settings').evaluate(element => element.offsetWidth - element.clientWidth - 2), 3);
     await page.locator('#transportCheck').uncheck();
     await page.locator('#transportButtons').waitFor({ state: 'hidden' });
     await page.locator('#toolbarCheck').check();
@@ -653,6 +673,16 @@ test('Miniplayer, picture only, fitting the width and the look of the columns', 
     assert.deepEqual(errors, []);
 });
 
+const SAME_IN_SLOVENIAN = ['OK', 'Mono', 'Album', 'Chrome', 'Firefox', '"Get cookies.txt LOCALLY"', '"Export AS TEXT"'];
+const untranslated = async page => (await page.evaluate(() => [...i18n.missing])).filter(text => !SAME_IN_SLOVENIAN.includes(text));
+/** The program may be writing the file just now; then there is nothing to read yet. */
+const readConfig = fixture => {
+    try {
+        return JSON.parse(fs.readFileSync(path.join(fixture.app, 'Config.json'), 'utf8'));
+    } catch {
+        return {};
+    }
+};
 const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }); };
 
 test('Look of the window, fitting the height and the settings behind them', { timeout: 58000 }, async t => {
@@ -754,7 +784,7 @@ test('Look of the window, fitting the height and the settings behind them', { ti
     for (const language of ['en', 'sl']) {
         await page.evaluate(value => i18n.setLanguage(value), language);
         const steps = new Set();
-        for (const width of [810, 700, 620, 560, 480]) {
+        for (const width of [1100, 810, 700, 620, 560, 480]) {
             await electron.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setSize(value, 600), width);
             await page.waitForFunction(value => innerWidth === value, width);
             await page.waitForTimeout(100);
@@ -775,7 +805,8 @@ test('Look of the window, fitting the height and the settings behind them', { ti
             });
             steps.add(look.texts);
             assert.ok(look.left >= 20 && Math.abs(look.left - look.right) <= 1, `${width}: ${JSON.stringify(look)}`);
-            assert.deepEqual({ ...look, left: 0, right: 0, texts: '' }, { left: 0, right: 0, rows: 1, lower: 1, cut: false, overlap: false, texts: '', named: true, outside: [] }, `${language} ${width}`);
+            // Beside the system buttons the heading of the narrowest window ends in dots
+            assert.deepEqual({ ...look, left: 0, right: 0, texts: '' }, { left: 0, right: 0, rows: 1, lower: 1, cut: width === 480 && look.cut, overlap: false, texts: '', named: true, outside: [] }, `${language} ${width}`);
             await shot(page, `download-${language}-${width}`);
         }
         assert.deepEqual([...steps], ['true,true,true', 'true,false,false', 'false,false,false'], language);
@@ -830,16 +861,47 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await open();
     assert.deepEqual(await page.locator('#selectedPlaylistsCount, #selectedSongsCount').allTextContents(), ['All selected', 'All selected']);
     await shot(page, 'permutation');
-    const height = value => electron.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(810, size), value);
-    await height(480); // the columns shrink and scroll, everything else stays visible
-    await page.waitForFunction(() => innerHeight === 480);
-    await shot(page, 'low');
-    const [content, column, below, footer] = await page.evaluate(() => {
-        const list = document.querySelector('#permutationContent .column-content');
-        return [list.scrollHeight - list.clientHeight, list.parentElement.getBoundingClientRect().bottom,
-            document.getElementById('openPlaylistSelectorBtn').getBoundingClientRect().top, document.querySelector('#permutationModal .modal-footer').getBoundingClientRect().bottom];
+    const height = (value, width = 810) => electron.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, value]);
+    // Only the whole window scrolls, with one thin bar; nothing in it is cut off
+    const scrolling = () => page.evaluate(() => {
+        const body = document.querySelector('#permutationModal .modal-body');
+        const cut = [...document.querySelectorAll('#permutationModal .modal-content *')].filter(element => element !== body && element.clientWidth
+            && element.tagName !== 'INPUT' && element.id !== 'smartScript' && element.className !== 'modal-subtitle' && (element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1)
+            && getComputedStyle(element).display !== 'inline');
+        return { cut: cut.map(element => element.id || element.className || element.tagName), bar: body.offsetWidth - body.clientWidth,
+            sideways: body.scrollWidth - body.clientWidth, inside: document.querySelector('#permutationModal .modal-footer').getBoundingClientRect().bottom <= innerHeight,
+            top: document.querySelector('#permutationModal .modal-content').getBoundingClientRect().top };
     });
-    assert.ok(content > 20 && column <= below && footer <= 480, `${content} ${column} ${below} ${footer}`);
+    const { top: standing, ...whole } = await scrolling();
+    assert.deepEqual(whole, { cut: [], bar: 0, sideways: 0, inside: true });
+    assert.ok(standing >= 32, String(standing));
+    await height(480);
+    await page.waitForFunction(() => innerHeight === 480);
+    await page.waitForTimeout(100);
+    await shot(page, 'low');
+    assert.deepEqual(await scrolling(), { cut: [], bar: 3, sideways: 0, inside: true, top: 0 });
+    await height(700, 600);
+    await page.waitForFunction(() => innerWidth === 600);
+    await page.locator('#smartCheck').check();
+    await page.locator('#smartScript').fill('function select(songs) {\n' + '    // a line of the script\n'.repeat(30) + '    return songs;\n}');
+    await page.waitForTimeout(100);
+    await shot(page, 'narrow');
+    assert.deepEqual(await scrolling(), { cut: [], bar: 3, sideways: 0, inside: true, top: 0 });
+    const field = await page.locator('#smartScript').evaluate(element => [element.offsetHeight <= innerHeight * 0.31, element.scrollHeight > element.clientHeight, element.offsetWidth - element.clientWidth]);
+    assert.deepEqual(field, [true, true, 5]); // its own bar of 3 pixels, and the borders
+    await page.locator('#smartScript').fill('');
+    await page.locator('#smartCheck').uncheck();
+    // The window is below the title bar or reaches the top, never between
+    const seen = new Set();
+    for (let size = 860; size >= 560; size -= 20) {
+        await height(size);
+        await page.waitForFunction(value => innerHeight === value, size);
+        await page.waitForTimeout(60);
+        const { top, inside } = await scrolling();
+        assert.ok(inside && (top === 0 || top >= 32), `${size}: ${top}`);
+        seen.add(top === 0);
+    }
+    assert.equal(seen.size, 2);
     await height(800);
     await page.locator('#openPlaylistSelectorBtn').click();
     assert.deepEqual(await checked('playlistList'), [true, true, true]);
@@ -882,14 +944,14 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await status('Claude Code (haiku): 2 of 3 songs match.');
     await shot(page, 'smart');
     const request = fs.readFileSync(path.join(fixture.programs, 'request.txt'), 'utf8');
-    for (const part of ['šč', 'Poletje" (1)', 'Happyness', 'values: ', 'Original_Date']) assert.ok(request.includes(part), part);
+    for (const part of ['šč', 'Poletje" (1)', 'Happyness', 'in its order: "", "PowerMetal", "PopPunk, PopRock", "Rock", ', 'values: ', 'Original_Date']) assert.ok(request.includes(part), part);
     assert.doesNotMatch(request, /Žalostna pesem|Manual_Choice/);
     const given = JSON.parse(fs.readFileSync(path.join(fixture.programs, 'arguments.json'), 'utf8'));
     assert.equal(given[given.indexOf('--tools') + 1], '');
     await create(2);
 
     // Scripts cannot reach the program, files or the network, and cannot hang it
-    const run = (script, timeout) => page.evaluate(([code, limit]) => runSongScript(code, [{ ID: 'x' }], limit).then(ids => ids, error => error.message), [script, timeout]);
+    const run = (script, timeout) => page.evaluate(([code, limit]) => runSongScript(code, [{ ID: 'x' }], 'select', limit).then(ids => ids, error => error.message), [script, timeout]);
     assert.deepEqual(await run('const select = songs => songs;'), ['x']);
     assert.deepEqual(await run('function select() { return [typeof electronAPI, typeof require, typeof document, typeof parent]; }'), Array(4).fill('undefined'));
     assert.match(await run('function select() { const r = new XMLHttpRequest(); r.open("GET", "http://127.0.0.1:9/", false); r.send(); return []; }'), /Failed to|NetworkError|Refused/i);
@@ -946,13 +1008,14 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     for (let i = 0; i < 40 && !fs.existsSync(path.join(folder, 'Smart.json')); i++) await page.waitForTimeout(50);
     await page.waitForTimeout(100);
     const file = JSON.parse(fs.readFileSync(path.join(folder, 'Smart.json'), 'utf8'));
-    assert.deepEqual(Object.keys(file).slice(-4), ['smartPermutation', 'manualChoiceInPrompt', 'prompt', 'script']);
+    assert.deepEqual(Object.keys(file).slice(-6), ['smartPermutation', 'manualChoiceInPrompt', 'prompt', 'script', 'random', 'sortings']);
     assert.equal(file.selectedSongs.length, 2);
+    assert.deepEqual([file.random, file.sortings], [true, []]);
 
     // The menu lists the folder; an old file switches the script off again
     const menu = async () => { await page.locator('#importConfigBtn').click(); await page.locator('#configMenu').waitFor(); };
     await menu();
-    assert.deepEqual(await page.locator('#configMenu button').allTextContents(), ['Only S', 'Smart', 'Choose another file...']);
+    assert.deepEqual(await page.locator('#configMenu button:not(.item-icon)').allTextContents(), ['Only S', 'Smart', 'Choose another file...']);
     await shot(page, 'menu');
     await page.locator('#importConfigBtn').click();
     await page.locator('#configMenu').waitFor({ state: 'hidden' });
@@ -984,7 +1047,7 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await shot(page, 'copy');
     await page.locator('#copyConfigs button', { hasText: /^Copy$/ }).click();
     for (let i = 0; ; i++) {
-        const { lastPermutationFile } = JSON.parse(fs.readFileSync(path.join(fixture.app, 'Config.json'), 'utf8') || '{}');
+        const { lastPermutationFile } = readConfig(fixture);
         if (path.resolve(lastPermutationFile ?? '') === path.join(folder, 'First.json')) break;
         assert.ok(i < 60, `still ${lastPermutationFile}`);
         await page.waitForTimeout(50);
@@ -997,7 +1060,233 @@ test('Permutations: everything chosen by default, scripts from an AI and the imp
     await change(() => page.locator('[data-language="sl"]').click());
     await page.locator('#smartCheck').check();
     await menu();
-    assert.deepEqual((await page.evaluate(() => [...i18n.missing])).filter(text => !['OK', 'Mono', 'Album', 'Chrome', 'Firefox', '"Get cookies.txt LOCALLY"', '"Export AS TEXT"'].includes(text)), []);
+    assert.deepEqual(await untranslated(page), []);
     await shot(page, 'slovenian');
     assert.deepEqual(errors, []);
 });
+
+test('Sortings: own and general ones, the menus with their bins and what is only hidden', { timeout: 58000, skip: process.platform !== 'win32' }, async t => {
+    const fixture = createFixture(t);
+    fixture.programs = path.join(fixture.root, 'programs');
+    fs.mkdirSync(fixture.programs);
+    fs.writeFileSync(path.join(fixture.programs, 'claude.cmd'), `@"${process.execPath}" "%~dp0claude.js" %*\r\n`);
+    fs.writeFileSync(path.join(fixture.programs, 'claude.js'), `const fs = require('fs');
+        if (process.argv[2] === 'auth') process.exit(0);
+        fs.writeFileSync(__dirname + '/request.txt', fs.readFileSync(0));
+        process.stdout.write(fs.readFileSync(__dirname + '/answer.json'));`);
+    const byTitle = direction => `function sort(songs) { return [...songs].sort((a, b) => ${direction} * a.Title.localeCompare(b.Title)); }`;
+    const answer = script => fs.writeFileSync(path.join(fixture.programs, 'answer.json'), JSON.stringify({ is_error: false, result: '```js\n' + script + '\n```' }));
+    const folder = path.join(fixture.app, 'Saved Permutation Configs');
+    const general = path.join(folder, 'Sortings');
+    fs.mkdirSync(folder);
+    const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+    const empty = { criteria: { Tier: ['Unclassified', 'S', 'A'] }, selectedPlaylists: [], selectedSongs: [], minDuration: '', maxDuration: '' };
+    fs.writeFileSync(path.join(folder, 'Other.json'), JSON.stringify(empty));
+
+    const electron = await launch(t, fixture);
+    const bin = path.join(fixture.root, 'bin'); // instead of the real Recycle Bin
+    fs.mkdirSync(bin);
+    await electron.evaluate(({ shell }, dir) => {
+        shell.trashItem = async file => process.getBuiltinModule('fs').renameSync(file, `${dir}/${file.split(/[\\/]/).pop()}`);
+    }, bin);
+    const errors = [];
+    const page = await electron.firstWindow();
+    page.on('pageerror', error => errors.push(error.stack));
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+    await page.locator('#autoNextCheck').uncheck();
+    const open = async () => { await page.keyboard.press('Control+p'); await page.locator('#permutationModal').waitFor(); };
+    const status = text => page.waitForFunction(value => document.getElementById('sortStatus').textContent.includes(value), text);
+    const plays = title => page.waitForFunction(value => document.getElementById('songInfoLeft').textContent.includes(` ${value}`), title, { timeout: 5000 });
+    const until = async (check, what) => {
+        for (let i = 0; ; i++) {
+            if (await check()) return;
+            assert.ok(i < 60, what);
+            await page.waitForTimeout(50);
+        }
+    };
+    const random = page.locator('#randomCheck');
+    const button = page.locator('#sortingBtn');
+    const menu = async (name = 'sorting') => {
+        await page.locator(name === 'sorting' ? '#sortingBtn' : '#importConfigBtn').click();
+        const element = page.locator(`#${name}Menu`);
+        await element.waitFor();
+        return element;
+    };
+    const texts = element => element.locator('button:not(.item-icon)').allTextContents();
+    const removeRow = async (element, label) => {
+        await element.locator('.item-row', { hasText: label }).locator('.item-icon').click();
+        await page.locator('#removeItem').waitFor();
+        return page.locator('#removeItemList label');
+    };
+    const accept = page.locator('#removeItem .danger-btn');
+    const exportAs = async name => {
+        const file = path.join(folder, name);
+        fs.rmSync(file, { force: true });
+        await electron.evaluate(({ dialog }, chosen) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: chosen }); }, file);
+        await page.locator('#exportConfigBtn').click();
+        await until(() => fs.existsSync(file) && readConfig(fixture).lastPermutationFile?.endsWith(name), name);
+        return readJson(file);
+    };
+    const load = async name => {
+        await (await menu('config')).locator('.item-row button:first-child', { hasText: name }).click({ timeout: 5000 });
+        await until(() => readConfig(fixture).lastPermutationFile?.endsWith(`${name}.json`), `load ${name}`);
+        await page.waitForTimeout(150);
+    };
+
+    // Random is the default; without it the first sorting is there to be described
+    await open();
+    assert.equal(await random.isChecked(), true);
+    for (const hidden of ['#sortPanel', '#sortingBtn']) assert.equal(await page.locator(hidden).isVisible(), false);
+    await random.uncheck();
+    await page.locator('#sortPanel').waitFor();
+    assert.equal(await button.textContent(), 'Sorting 1 ▾');
+    await page.locator('#createPermutationSubmitBtn').click();
+    assert.match(await page.locator('#appMessageDialogText').textContent(), /script for the sorting/);
+    await page.locator('#appMessageDialogConfirm').click();
+
+    // The AI writes it, also without the smart selection of songs
+    await page.locator('#sortWish').fill('po naslovu');
+    answer(byTitle(1));
+    await page.locator('#askSortBtn').click();
+    await status('Claude Code (haiku): 3 songs sorted, first: Avril');
+    const request = fs.readFileSync(path.join(fixture.programs, 'request.txt'), 'utf8');
+    for (const part of ['function sort(songs)', 'po naslovu', "wish for the order"]) assert.ok(request.includes(part), part);
+    assert.doesNotMatch(request, /function select|already chosen/);
+    await page.locator('#sortingName').fill('Naslov');
+    await page.locator('#sortingName').blur();
+    assert.equal(await button.textContent(), 'Naslov ▾');
+    await shot(page, 'sorting');
+    await page.locator('#createPermutationSubmitBtn').click();
+    for (const title of ['Avril', 'Runaway', 'Žalostna']) {
+        await plays(title);
+        await page.locator('#nextBtn').click();
+    }
+
+    // A second one: pasted, incomplete (the left out song goes to the end) and general
+    await open();
+    await (await menu()).locator('button', { hasText: 'New sorting' }).click();
+    assert.equal(await button.textContent(), 'Sorting 1 ▾');
+    await page.locator('#sortingName').fill('naslov');
+    await page.locator('#sortingName').blur();
+    assert.equal(await button.textContent(), 'naslov 2 ▾', 'names stay different');
+    await page.locator('#sortingName').fill('Obratno: Ž/A');
+    await page.locator('#sortScript').fill('```js\nfunction sort(songs) { return songs.filter(song => !song.Title.startsWith("Avril")).sort((a, b) => b.Title.localeCompare(a.Title)); }\n```');
+    await page.locator('#sortScript').blur();
+    await status('3 songs sorted, first: Žalostna');
+    await page.locator('#makeGeneralBtn').click();
+    await until(() => fs.existsSync(path.join(general, 'Obratno_ Ž_A.json')), 'general file');
+    assert.equal(await page.locator('#makeGeneralBtn').isVisible(), false);
+    await page.locator('#sortingName').fill('Obratno');
+    await page.locator('#sortWish').fill('od Ž do A');
+    await page.locator('#sortWish').blur();
+    await until(() => fs.readdirSync(general).join() === 'Obratno.json' && readJson(path.join(general, 'Obratno.json')).prompt === 'od Ž do A', 'renamed and changed');
+    await page.locator('#createPermutationSubmitBtn').click();
+    for (const title of ['Žalostna', 'Runaway', 'Avril']) {
+        await plays(title);
+        await page.locator('#nextBtn').click();
+    }
+
+    // Saved with the permutation; another permutation has only the general one
+    await open();
+    const saved = await exportAs('Mine.json');
+    assert.equal(saved.random, false);
+    assert.deepEqual(saved.sortings.map(({ name, id }) => [name, id === saved.sorting]), [['Naslov', false], ['Obratno', true]]);
+    await load('Other');
+    assert.equal(await random.isChecked(), true);
+    await random.uncheck();
+    assert.equal(await button.textContent(), 'Obratno ▾');
+    let list = await menu();
+    assert.deepEqual(await texts(list), ['Obratno', 'New sorting']);
+    await page.keyboard.press('Escape');
+    if (!await page.locator('#permutationModal').isVisible()) await open();
+    // The general file counts where the permutation has only its copy
+    await page.locator('#sortWish').fill('od zadnje do prve');
+    await page.locator('#sortWish').blur();
+    await until(() => readJson(path.join(general, 'Obratno.json')).prompt === 'od zadnje do prve', 'changed');
+    await load('Mine');
+    assert.equal(await random.isChecked(), false);
+    assert.equal(await page.locator('#sortWish').inputValue(), 'od zadnje do prve');
+    list = await menu();
+    assert.deepEqual(await texts(list), ['Naslov', 'Obratno', 'New sorting']);
+    assert.equal(await list.locator('.general').count(), 1);
+    await shot(page, 'sorting-menu');
+
+    // Removing: hiding is the default; it is needless when every copy is deleted
+    let boxes = await removeRow(list, 'Obratno');
+    assert.deepEqual(await boxes.allTextContents(), ['Delete it from the permutation "Mine"', 'Delete the general sorting (its file goes to the Recycle Bin)', 'Do not show it in the menu']);
+    const state = () => page.locator('#removeItemList input').evaluateAll(items => items.map(item => `${item.checked}${item.disabled ? '!' : ''}`).join());
+    assert.equal(await state(), 'false,false,true');
+    await boxes.nth(2).click();
+    assert.equal(await accept.isDisabled(), true);
+    await boxes.nth(0).click();
+    assert.equal(await state(), 'true,false,false');
+    await boxes.nth(1).click();
+    assert.equal(await state(), 'true,true,true!');
+    await shot(page, 'remove');
+    await boxes.nth(1).click();
+    assert.equal(await state(), 'true,false,false');
+    await boxes.nth(0).click();
+    await boxes.nth(2).click();
+    await accept.click();
+    await until(() => readConfig(fixture).hiddenSortings?.length === 1, 'hidden');
+    list = await menu();
+    assert.deepEqual(await texts(list), ['Naslov', 'Show hidden (1)', 'New sorting']);
+    await list.locator('button', { hasText: 'Show hidden' }).click();
+    await list.locator('.hidden-item .item-icon').click();
+    await page.waitForFunction(() => !document.querySelector('#sortingMenu .hidden-item'));
+    assert.deepEqual(await texts(list), ['Naslov', 'Obratno', 'New sorting']);
+
+    // Deleting both copies takes it from the file of the permutation too; the next one is chosen
+    boxes = await removeRow(list, 'Obratno');
+    await boxes.nth(0).click();
+    await boxes.nth(1).click();
+    await accept.click();
+    await page.waitForFunction(() => document.getElementById('sortingBtn').textContent === 'Naslov ▾');
+    assert.deepEqual([fs.readdirSync(general), fs.readdirSync(bin)], [[], ['Obratno.json']]);
+    assert.deepEqual(readJson(path.join(folder, 'Mine.json')).sortings.map(({ name }) => name), ['Naslov']);
+    boxes = await removeRow(await menu(), 'Naslov');
+    assert.equal(await boxes.count(), 2);
+    await boxes.nth(0).click();
+    await accept.click();
+    await page.waitForFunction(() => document.getElementById('randomCheck').checked);
+    assert.equal(await page.locator('#sortPanel').isVisible(), false);
+    assert.deepEqual(readJson(path.join(folder, 'Mine.json')).sortings, []);
+
+    // The same for the permutations
+    boxes = await removeRow(await menu('config'), 'Other');
+    assert.equal(await boxes.count(), 2);
+    await accept.click();
+    await until(() => readConfig(fixture).hiddenPermutations?.join() === 'Other.json', 'hidden permutation');
+    assert.deepEqual(await texts(list = await menu('config')), ['Mine', 'Show hidden (1)', 'Choose another file...']);
+    assert.equal(fs.existsSync(path.join(folder, 'Other.json')), true);
+    boxes = await removeRow(list, 'Mine');
+    await boxes.nth(0).click();
+    await accept.click();
+    await until(() => !fs.existsSync(path.join(folder, 'Mine.json')), 'deleted permutation');
+    assert.ok(fs.existsSync(path.join(bin, 'Mine.json')));
+    await exportAs('Other.json'); // saved again: visible again
+    assert.deepEqual(await texts(await menu('config')), ['Other', 'Choose another file...']);
+
+    // In a low window everything can be reached; every text is translated
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => i18n.setLanguage('sl'));
+    if (!await page.locator('#permutationModal').isVisible()) await open();
+    await random.uncheck();
+    await page.locator('#smartCheck').check();
+    await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(810, 560));
+    await page.locator('#sortScript').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150);
+    await shot(page, 'low-both');
+    const [script, footer] = [await page.locator('#sortScript').boundingBox(), await page.locator('#permutationModal .modal-footer').boundingBox()];
+    assert.ok(script.y + script.height <= footer.y + 1 && footer.y + footer.height <= 560, `${JSON.stringify(script)} ${JSON.stringify(footer)}`);
+    boxes = await removeRow(await menu(), 'Sortiranje 1');
+    await shot(page, 'remove-sl');
+    assert.deepEqual(await untranslated(page), []);
+    await page.keyboard.press('Escape');
+
+    // Files outside the folder are never deleted
+    assert.match((await page.evaluate(file => window.electronAPI.trashConfig(file), path.join(fixture.app, 'Config.json'))).error, /does not belong/);
+    assert.deepEqual(errors, []);
+});
+

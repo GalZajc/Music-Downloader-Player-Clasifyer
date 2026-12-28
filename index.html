@@ -110,7 +110,7 @@
 
     <div id="sidebarTooltip" hidden></div>
 
-    <dialog id="settings" tabindex="-1">
+    <dialog id="settings" class="in-bar" tabindex="-1">
         <div class="languages">
             <button data-language="sl" data-no-translation title="Slovenščina"><img src="assets/sl.svg" alt="Slovenščina"></button>
             <button data-language="en" data-no-translation title="English"><img src="assets/en.svg" alt="English"></button>
@@ -183,15 +183,33 @@
                 </div>
 
                 <label id="smartRow"><input type="checkbox" id="smartCheck"> <span>Smart permutation</span></label>
-                <div id="smartPanel" hidden>
-                    <textarea id="smartWish" rows="1" spellcheck="false" placeholder="Describe which songs you want, for example: S++ songs or anything by Sabaton, but nothing live"></textarea>
+                <div id="smartPanel" class="script-panel" hidden>
+                    <textarea id="smartWish" rows="1" spellcheck="false" placeholder="Describe which songs you want, for example: S++ songs or anything by Sabaton, but nothing live."></textarea>
                     <label title="In the description you can then refer to what is checked above, for example: my choice or anything by Sabaton"><input type="checkbox" id="smartManualCheck"> <span>Add the manual choice to the prompt</span></label>
                     <div class="smart-buttons">
-                        <button id="askAIBtn" title="An AI on this computer writes the script">Automatic</button>
-                        <button id="copyRequestBtn" title="Copies a prompt with everything an AI needs to know">Copy prompt for an AI</button>
-                        <span id="smartStatus" role="status"></span>
+                        <button id="askAIBtn" class="generate-btn" title="An AI on this computer writes the script">Generate code</button>
+                        <button id="copyRequestBtn" class="generate-btn" title="Copies a prompt with everything an AI needs to know">Copy prompt for an AI</button>
+                        <span id="smartStatus" class="script-status" role="status"></span>
                     </div>
-                    <textarea id="smartScript" rows="3" spellcheck="false" placeholder="Script that chooses the songs. The AI writes it; you can also paste or change it."></textarea>
+                    <textarea id="smartScript" class="script" rows="3" spellcheck="false" placeholder="Script that chooses the songs. The AI writes it; you can also paste or change it."></textarea>
+                </div>
+
+                <div id="sortRow">
+                    <label><input type="checkbox" id="randomCheck" checked> <span>Random order</span></label>
+                    <button id="sortingBtn" title="Choose a sorting. General ones, for all permutations, are blue." data-no-translation hidden></button>
+                </div>
+                <div id="sortPanel" class="script-panel" hidden>
+                    <div class="smart-buttons">
+                        <input type="text" id="sortingName" class="dark-input" spellcheck="false" autocomplete="off" title="Name of the sorting" aria-label="Name of the sorting">
+                        <button id="makeGeneralBtn" title="Saves the sorting in its own file, so that every permutation can use it">Make general</button>
+                    </div>
+                    <textarea id="sortWish" rows="1" spellcheck="false" placeholder="Describe the order, for example: oldest first, songs of the same year by artist"></textarea>
+                    <div class="smart-buttons">
+                        <button id="askSortBtn" class="generate-btn" title="An AI on this computer writes the script">Generate code</button>
+                        <button id="copySortBtn" class="generate-btn" title="Copies a prompt with everything an AI needs to know">Copy prompt for an AI</button>
+                        <span id="sortStatus" class="script-status" role="status"></span>
+                    </div>
+                    <textarea id="sortScript" class="script" rows="3" spellcheck="false" placeholder="Script that sorts the songs. The AI writes it; you can also paste or change it."></textarea>
                 </div>
             </div>
             <div class="modal-footer">
@@ -200,10 +218,22 @@
                 <button id="createPermutationSubmitBtn">Create Permutation</button>
             </div>
         </div>
-        <div id="configMenu" popover></div>
+        <div id="configMenu" class="item-menu" popover data-no-translation></div>
+    <div id="sortingMenu" class="item-menu" popover data-no-translation></div>
     </div>
 
-    <dialog id="copyConfigs">
+    <dialog id="removeItem" class="list-dialog">
+        <form method="dialog">
+            <header class="modal-header"><h2 data-no-translation></h2></header>
+            <div id="removeItemList" data-no-translation></div>
+            <footer class="modal-footer">
+                <button value="">Cancel</button>
+                <button class="danger-btn" value="remove">Remove</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="copyConfigs" class="list-dialog">
         <form method="dialog">
             <header class="modal-header"><h2>Copy into the program's folder?</h2></header>
             <p>The copied files will be in the import menu. There are more in the same folder; check the ones you want.</p>
@@ -218,7 +248,7 @@
 
     <!-- Playlist Selection Modal -->
     <div id="playlistModal" class="modal">
-        <div class="modal-content playlist-modal-content full-bleed-modal">
+        <div class="modal-content playlist-modal-content full-bleed-modal in-bar">
             <div class="modal-header">
                 <h2>Select Playlists</h2>
                 <span class="close-playlists">×</span>
@@ -251,7 +281,7 @@
 
     <!-- Song Selection Modal -->
     <div id="songModal" class="modal">
-        <div class="modal-content playlist-modal-content full-bleed-modal">
+        <div class="modal-content playlist-modal-content full-bleed-modal in-bar">
             <div class="modal-header">
                 <h2>Select Songs</h2>
                 <span class="close-songs">×</span>
@@ -373,7 +403,7 @@
 
     <!-- YouTube Backup Modal -->
     <div id="backupModal" class="modal">
-        <div class="modal-content backup-modal-content full-bleed-modal">
+        <div class="modal-content backup-modal-content full-bleed-modal in-bar">
             <div class="modal-header">
                 <h2><span class="arrow-icon">🡇</span> Download Music from YouTube</h2>
                 <div class="header-buttons">
@@ -457,7 +487,7 @@
 
     <!-- Unavailable Videos Manager Modal -->
     <div id="unavailableModal" class="modal">
-        <div class="modal-content playlist-modal-content full-bleed-modal">
+        <div class="modal-content playlist-modal-content full-bleed-modal in-bar">
             <div class="modal-header">
                 <h2>🚫 Unavailable Videos</h2>
                 <span class="close-unavailable">×</span>
@@ -497,7 +527,7 @@
 
     <!-- Manually Deleted Files Modal -->
     <div id="manuallyDeletedModal" class="modal">
-        <div class="modal-content playlist-modal-content full-bleed-modal">
+        <div class="modal-content playlist-modal-content full-bleed-modal in-bar">
             <div class="modal-header">
                 <h2>🗑 Songs I Deleted</h2>
                 <span class="close-deleted">×</span>
@@ -645,7 +675,11 @@
     <script src="miniPlayer.js"></script>
     <script src="appDialogs.js"></script>
     <script src="songUtils.js"></script>
+    <script src="barWindows.js"></script>
+    <script src="scriptEditor.js"></script>
     <script src="smartPermutation.js"></script>
+    <script src="itemMenu.js"></script>
+    <script src="sortings.js"></script>
     <script src="configPicker.js"></script>
     <script src="ytBackup.js"></script>
     <script src="takeoutManager.js"></script>

@@ -6,6 +6,7 @@ const { attachSearch } = require('./searchWindow');
 const { attachWindowModes, setTitleBarColors, onScreen, TITLE_BAR } = require('./windowModes');
 const { VideoDetails } = require('./videoDetails');
 const { collectFacts, buildRequest } = require('./songFacts');
+const { listSortings, saveSorting } = require('./sortingFiles');
 const { askAI, signIn, cancel: cancelAI } = require('./aiPrograms');
 const { pathToFileURL } = require('url');
 const { execFile, execSync, spawn } = require('child_process');
@@ -764,10 +765,30 @@ ipcMain.handle('list-permutation-configs', async (event, dir) => {
   return found.sort((a, b) => a.name.localeCompare(b.name));
 });
 
-/** All songs as a filter script gets them; as text, which crosses to the page much faster. */
+ipcMain.handle('list-sortings', () => listSortings(__dirname));
+ipcMain.handle('save-sorting', (event, sorting) => {
+  try {
+    return { path: saveSorting(__dirname, sorting) };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+/** Only for files the user made in the permutation window: permutations and general sortings. */
+ipcMain.handle('trash-config', async (event, file) => {
+  try {
+    if (!/\.json$/i.test(file) || !isInsideDir(file, path.join(__dirname, 'Saved Permutation Configs'))) throw new Error('This file does not belong to the program.');
+    await shell.trashItem(path.resolve(file));
+    return {};
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+/** All songs as a script gets them; as text, which crosses to the page much faster. */
 ipcMain.handle('smart-songs', (event, library) => JSON.stringify(collectFacts(JSON.parse(library), __dirname).songs));
-ipcMain.handle('smart-request', (event, { library, wish, table, manual }) =>
-  buildRequest(collectFacts(JSON.parse(library), __dirname), wish, table, __dirname, manual));
+ipcMain.handle('smart-request', (event, { library, ...request }) =>
+  buildRequest(collectFacts(JSON.parse(library), __dirname), request, __dirname));
 ipcMain.handle('ai-ask', (event, { program, request }) => askAI(program, request));
 ipcMain.handle('ai-sign-in', (event, program) => signIn(program));
 ipcMain.on('ai-cancel', cancelAI);

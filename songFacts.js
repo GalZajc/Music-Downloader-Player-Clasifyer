@@ -70,11 +70,16 @@ function collectFacts(library, appDir) {
             filled++;
             if (options.length) counts.set(song[key], (counts.get(song[key]) ?? 0) + 1);
         }
-        const values = [...counts].sort((a, b) => b[1] - a[1]).slice(0, MAX_LISTED_VALUES).map(([value]) => JSON.stringify(value));
+        const listed = options.map(option => option.value ?? option);
+        const others = [...counts].filter(([value]) => !listed.includes(value)).sort((a, b) => b[1] - a[1])
+            .slice(0, Math.max(0, MAX_LISTED_VALUES - listed.length)).map(([value]) => value);
+        const text = values => values.map(value => JSON.stringify(value)).join(', ');
+        const isOwn = group === 'classification';
         fields[key] = [
-            group === 'classification' ? "text; the user's own classification, \"\" when unclassified" : ['text or ""', MEANINGS[key]].filter(Boolean).join('; '),
+            isOwn ? "text; the user's own classification, \"\" when unclassified" : ['text or ""', MEANINGS[key]].filter(Boolean).join('; '),
             `filled for ${filled} of ${songs.length} songs`,
-            values.length && `values: ${values.join(', ')}`
+            isOwn ? `the program's list of choices, in its order: ${text(['', ...listed])}` : listed.length && `values: ${text([...listed, ...others])}`,
+            isOwn && others.length && `values in use that are not on the list (shown at its end as "Other"): ${text(others)}`
         ].filter(Boolean).join('; ');
     }
     return { songs, fields };
@@ -89,17 +94,29 @@ function toCsv(songs, fields) {
     return [names.join(','), ...songs.map(line)].join('\n') + '\n';
 }
 
-/** `table`: "none", "path" (written to a file that is named in the request) or "full" (inside the request).
-    `manual`: description of the choice in the check boxes, when the user wants it in the request. */
-function buildRequest({ songs, fields }, wish, table, appDir, manual = '') {
-    const playlists = new Map();
-    for (const song of songs) for (const name of song.Playlists) playlists.set(name, (playlists.get(name) ?? 0) + 1);
-    const parts = [
-        `Write a JavaScript function that chooses songs from a music library. The program runs it, then plays the chosen songs in random order.
+const TASKS = {
+    select: count => `Write a JavaScript function that chooses songs from a music library. The program runs it, then plays the chosen songs.
 
 Rules:
 - Define exactly: function select(songs) { ... }
-- "songs" is an array of all ${songs.length} songs, each an object with the fields below. Return an array of the chosen song objects.
+- "songs" is an array of all ${count} songs, each an object with the fields below. Return an array of the chosen song objects; the program takes care of their order.`,
+    sort: () => `Write a JavaScript function that puts songs of a music library in order. The program runs it, then plays the songs in this order.
+
+Rules:
+- Define exactly: function sort(songs) { ... }
+- "songs" is an array of the songs to play, each an object with the fields below; it can be any part of the library. Return a new array with all the same song objects in the wanted order. Do not leave out or repeat any.
+- Songs without a value that the order needs go to the end, unless the wish says otherwise. Compare texts with localeCompare. Dates can be of different length (YYYY, YYYY-MM, YYYY-MM-DD).
+- When the wish refers to the order of a list or of the choices in the program, use the order given in the description of the field, "" included.`
+};
+
+/** `task`: "select" or "sort". `table`: "none", "path" (written to a file that is named in the request) or "full" (inside the request).
+    `manual`: description of the choice in the check boxes, when the user wants it in the request.
+    `context`: how the songs to sort were described. */
+function buildRequest({ songs, fields }, { task, wish, table, manual = '', context = '' }, appDir) {
+    const playlists = new Map();
+    for (const song of songs) for (const name of song.Playlists) playlists.set(name, (playlists.get(name) ?? 0) + 1);
+    const parts = [
+        `${TASKS[task](songs.length)}
 - Plain JavaScript only: no import, require, network, files, DOM or async code. No other text is run.
 - Empty values are common; decide sensibly what they mean for the wish. Compare names without regard to upper and lower case, and names of artists, titles and channels by a part of the text.
 - Reply with one JavaScript code block and nothing else. Do not run commands or change files.`,
@@ -124,7 +141,8 @@ Rules:
 Every song has one more field for it (not in the table): Manual_Choice, an object with true or false for each part below; true when the song fits that part. A song fits the whole choice when all of them are true: Object.values(song.Manual_Choice).every(Boolean). Test this field instead of copying the values into the script, because the user can change the choice later.
 ${manual}`);
     }
-    parts.push(`The user's wish (it may be in any language):\n${wish}`);
+    if (context) parts.push(`The songs were already chosen with this description. It only explains what they are; do not choose again:\n${context}`);
+    parts.push(`The user's wish${task === 'sort' ? ' for the order' : ''} (it may be in any language):\n${wish}`);
     return parts.join('\n\n');
 }
 

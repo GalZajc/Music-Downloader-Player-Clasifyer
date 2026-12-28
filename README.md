@@ -55,11 +55,15 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 - optional duration range filter
 - import/export permutation filter configs; the import menu lists the files in `Saved Permutation Configs`, and files chosen elsewhere can be copied there
 - `Smart permutation`: a JavaScript function `select(songs)` chooses the songs instead of the check boxes, for conditions such as "S++ or anything by one artist, but nothing live"
-  - `Automatic` sends the description to an AI program that is installed and signed in on this computer (Claude Code, Codex or Antigravity CLI) and fills in the script; the request contains the field descriptions, the values in use and the names of the playlists, not the list of songs
+  - `Generate code` sends the description to an AI program that is installed and signed in on this computer (Claude Code, Codex or Antigravity CLI) and fills in the script; the request contains the field descriptions, the values in use and the names of the playlists, not the list of songs
   - `Copy prompt for an AI` copies the same request for any other AI, with the path of the table of all songs (`Saved Permutation Configs/AI/songs.csv`) or, if chosen in the settings, with the table itself (about 2 MB for 9000 songs)
   - the manual choice can be added to the prompt, so the description can refer to it ("my choice or anything by ..."); scripts see it as `song.Manual_Choice`
   - scripts run isolated: no files, no network, no access to the app, and at most 15 seconds
   - the saved config holds the manual choices, then the description and the script
+- `Random order` is on by default; without it a sorting puts the songs in order, with or without a smart permutation
+  - each sorting has a name, a description and a script `sort(songs)`, written by an AI or pasted like above
+  - a sorting is saved with the permutation (`Export Config`); `Make general` also gives it its own file in `Saved Permutation Configs/Sortings`, so every permutation can use it (blue in the menu; its changes are saved at once and count everywhere)
+- the bin in the import menu and in the menu of sortings hides an entry or deletes it, files into the Recycle Bin; hidden entries can be shown again at the bottom of the menu
 
 ### 4. Search Window (`Ctrl+F`)
 
@@ -173,8 +177,10 @@ Core app files:
 - [`searchWindow.js`](./searchWindow.js), [`search.html`](./search.html), [`search.js`](./search.js), [`search.css`](./search.css): search window
 - [`songTable.js`](./songTable.js): data of the search table and saving to `Song Stats`
 - [`settingsDialog.js`](./settingsDialog.js), [`shortcuts.js`](./shortcuts.js): settings and keyboard shortcuts
-- [`smartPermutation.js`](./smartPermutation.js), [`songFacts.js`](./songFacts.js), [`aiPrograms.js`](./aiPrograms.js): smart permutations: panel and isolated script, song data and AI request, calling the AI programs (models are set there)
-- [`configPicker.js`](./configPicker.js): import menu of the permutation builder
+- [`smartPermutation.js`](./smartPermutation.js), [`sortings.js`](./sortings.js), [`sortingFiles.js`](./sortingFiles.js): scripts that choose songs and that sort them, files of the general sortings
+- [`scriptEditor.js`](./scriptEditor.js), [`songFacts.js`](./songFacts.js), [`aiPrograms.js`](./aiPrograms.js): description and isolated script, song data and AI request, calling the AI programs (models are set there)
+- [`barWindows.js`](./barWindows.js): windows of the app that reach into the title bar
+- [`configPicker.js`](./configPicker.js), [`itemMenu.js`](./itemMenu.js): import menu of the permutation builder, menus with bins
 - [`miniPlayer.js`](./miniPlayer.js), [`windowModes.js`](./windowModes.js): miniplayer in the page and its window
 - [`i18n.js`](./i18n.js): Slovenian translation of every text
 - [`videoDetails.js`](./videoDetails.js): YouTube channel and upload date of a song
