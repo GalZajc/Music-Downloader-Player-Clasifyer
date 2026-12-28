@@ -8,5 +8,7 @@ contextBridge.exposeInMainWorld('searchAPI', {
     requestChannels: (ids) => ipcRenderer.send('search-channels', ids),
     setUnsaved: (value) => ipcRenderer.send('search-unsaved', value),
     answerClose: (close) => ipcRenderer.send('search-close', close),
+    pressWindowButton: (button) => ipcRenderer.send('window-button', button),
+    onMaximized: (callback) => ipcRenderer.on('maximized', (_event, maximized) => callback(maximized)),
     onEvent: (callback) => ipcRenderer.on('search-event', (_event, { type, payload }) => callback(type, payload))
 });

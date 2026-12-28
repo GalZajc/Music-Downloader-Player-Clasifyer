@@ -153,12 +153,13 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     assert.equal(await text('Live', 'Stereo/Mono'), 'Mono');
     assert.equal(await text('Studio', 'Stereo/Mono'), 'Stereo');
 
-    // The search field, the table and the timeline share both edges; the timeline follows the table
-    const edges = await page.evaluate(() => Object.fromEntries(['songSearch', 'saveBtn', 'songTable', 'currentTime', 'duration']
+    // Searching happens in the title bar, which stays free on the right; the timeline follows the table and has its width
+    const edges = await page.evaluate(() => Object.fromEntries(['titlebar', 'songSearch', 'saveBtn', 'windowButtons', 'songTable', 'currentTime', 'duration']
         .map(id => [id, document.getElementById(id).getBoundingClientRect().toJSON()])));
-    assert.equal(edges.songSearch.left, edges.songTable.left);
+    assert.deepEqual([edges.titlebar.top, edges.titlebar.left, edges.titlebar.height], [0, 0, 32]);
+    assert.equal(edges.windowButtons.right, edges.titlebar.right);
+    assert.ok(edges.saveBtn.bottom < 32 && edges.saveBtn.right < 560 && edges.windowButtons.left - edges.saveBtn.right > 300);
     assert.equal(edges.currentTime.left, edges.songTable.left);
-    assert.equal(edges.saveBtn.right, edges.songTable.right);
     assert.equal(edges.duration.right, edges.songTable.right);
     assert.deepEqual([edges.saveBtn.top, edges.saveBtn.bottom], [edges.songSearch.top, edges.songSearch.bottom]);
     assert.ok(edges.currentTime.top - edges.songTable.bottom < 8);

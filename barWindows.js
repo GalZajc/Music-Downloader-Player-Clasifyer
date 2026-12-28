@@ -1,12 +1,9 @@
-/* The title bar's own Minimize, Maximize and Close buttons, and the permutation window, which goes up into the title bar
-   (class "in-bar") only when it does not fit below it. */
-
-function setUpTitleBar() {
-    const titleBar = document.getElementById('titlebar');
+/* The title bar's own Minimize, Maximize and Close buttons, in the main and in the search window. `api` is the one of the preload script. */
+function setUpWindowButtons(api) {
     const buttons = [...document.querySelectorAll('#windowButtons button')];
 
-    for (const button of buttons) button.addEventListener('click', () => window.electronAPI.pressWindowButton(button.dataset.button));
-    window.electronAPI.onMaximized(maximized => {
+    for (const button of buttons) button.addEventListener('click', () => api.pressWindowButton(button.dataset.button));
+    api.onMaximized(maximized => {
         for (const button of buttons) {
             if (button.dataset.button === 'maximize') button.hidden = maximized;
             if (button.dataset.button === 'restore') button.hidden = !maximized;
@@ -23,7 +20,11 @@ function setUpTitleBar() {
         const windows = [open, ...document.querySelectorAll('.modal-content.in-bar')];
         if (!windows.some(has)) buttons.find(has)?.click();
     }, true);
+}
 
+/** The permutation window goes up into the title bar (class "in-bar") only when it does not fit below it. */
+function watchPermutationWindow() {
+    const titleBar = document.getElementById('titlebar');
     const growing = document.querySelector('#permutationModal .modal-content');
     /** Height with everything in it shown. */
     function fullHeight() {

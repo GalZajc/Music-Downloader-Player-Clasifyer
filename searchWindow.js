@@ -3,6 +3,7 @@
 const path = require('path');
 const { BrowserWindow, ipcMain, screen } = require('electron');
 const { ChannelAnalyzer } = require('./audioChannels');
+const { attachWindowButtons } = require('./windowModes');
 const { statsFolders, loadSongTable, saveSongStats } = require('./songTable');
 const { replaceThumbnail } = require('./thumbnails');
 
@@ -59,6 +60,7 @@ function openSearch() {
         x: area.x + Math.round((area.width - width) / 2),
         y: area.y + Math.round((area.height - height) / 2),
         backgroundColor: '#1a1a1a',
+        titleBarStyle: 'hidden', // the page draws the bar with the search field
         icon,
         webPreferences: {
             preload: path.join(appDir, 'searchPreload.js'),
@@ -66,6 +68,7 @@ function openSearch() {
             nodeIntegration: false
         }
     });
+    attachWindowButtons(search);
     search.loadFile('search.html');
 
     search.on('close', event => {

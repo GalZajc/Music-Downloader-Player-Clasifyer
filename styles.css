@@ -2085,14 +2085,10 @@ button {
     display: none;
 }
 
-/* Title bar: the page draws it, Windows puts its three buttons on the right */
+/* Title bar of both windows, drawn by the page */
 :root {
-    --bar: 32px;                /* height: titleBarOverlay in main.js */
+    --bar: 32px;                /* height: also in windowModes.js */
     --window-button: 46px;      /* width of a Windows title bar button */
-}
-
-.search-window {
-    --bar: 0px;
 }
 
 #titlebar {

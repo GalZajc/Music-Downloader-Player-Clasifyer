@@ -11,17 +11,21 @@
     color-scheme: dark;
 }
 
-.search-bar {
-    display: flex;
+/* On the left everything for searching; the rest of the bar is free for moving the window */
+#titlebar {
     flex-shrink: 0;
-    align-items: center;
-    gap: 8px;
-    height: 26px;
+    margin: -5px -5px 0;
 }
 
-.search-bar input {
-    flex: 1;
-    height: 100%;
+.window-sign {
+    flex: none;
+}
+
+#songSearch {
+    flex: 0 1 420px;
+    min-width: 0;
+    height: 24px;
+    -webkit-app-region: no-drag;
     padding: 0 6px;
     font-size: 12px;
     color: #e0e0e0;
@@ -30,12 +34,16 @@
     border-radius: var(--radius);
 }
 
-.search-bar input:focus {
+#songSearch:focus {
     border-color: #5a9fd4;
     outline: none;
 }
 
 #searchStatus {
+    flex: 1 0 100px; /* so much of the bar always stays free */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     opacity: 0.7;
     white-space: nowrap;
 }
@@ -46,7 +54,9 @@
 
 /* The colour comes from the green action buttons in styles.css */
 #saveBtn {
-    height: 100% !important;
+    flex: none;
+    height: 24px !important;
+    -webkit-app-region: no-drag;
     border-radius: var(--radius);
 }
 

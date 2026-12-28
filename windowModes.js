@@ -1,5 +1,5 @@
 /* The three shapes of the main window: normal, miniplayer (player and picture) and picture only. */
-const { ipcMain, screen } = require('electron');
+const { BrowserWindow, ipcMain, screen } = require('electron');
 
 const TITLE_BAR_HEIGHT = 32;            // --bar in styles.css
 const PICTURE_WIDTH = 384;              // when it is opened for the first time
@@ -105,21 +105,26 @@ ipcMain.on('window-drag', (event, active) => {
 });
 
 ipcMain.on('window-button', (event, button) => {
-    if (!fromWindow(event)) return;
-    if (button === 'minimize') window.minimize();
-    else if (button === 'close') window.close();
-    else if (button === 'restore') window.unmaximize();
-    else window.maximize();
+    const target = BrowserWindow.fromWebContents(event.sender);
+    if (button === 'minimize') target.minimize();
+    else if (button === 'close') target.close();
+    else if (button === 'restore') target.unmaximize();
+    else target.maximize();
 });
 ipcMain.on('window-color', (event, color) => { if (fromWindow(event)) window.setBackgroundColor(color); });
+
+/** Tells the page, which draws the window's buttons, when Maximize becomes Restore. */
+function attachWindowButtons(target) {
+    target.on('maximize', () => target.webContents.send('maximized', true));
+    target.on('unmaximize', () => target.webContents.send('maximized', false));
+}
 
 /** Connects a newly created main window. */
 function attachWindowModes(mainWindow) {
     window = mainWindow;
-    mainWindow.on('maximize', () => mainWindow.webContents.send('maximized', true));
-    mainWindow.on('unmaximize', () => mainWindow.webContents.send('maximized', false));
+    attachWindowButtons(mainWindow);
     mode = 'normal';
     normal = corner = null;
 }
 
-module.exports = { attachWindowModes, onScreen };
+module.exports = { attachWindowButtons, attachWindowModes, onScreen };

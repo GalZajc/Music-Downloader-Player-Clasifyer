@@ -10,11 +10,18 @@
 </head>
 
 <body class="search-window">
-    <div class="search-bar">
+    <header id="titlebar">
+        <svg class="window-sign" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4.5 4.5"/></svg>
         <input type="text" id="songSearch" placeholder="Search songs..." spellcheck="false" autocomplete="off" autofocus>
-        <span id="searchStatus" role="status"></span>
         <button id="saveBtn" class="primary-btn" disabled>Save</button>
-    </div>
+        <span id="searchStatus" role="status"></span>
+        <div id="windowButtons">
+            <button data-button="minimize" title="Minimize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+            <button data-button="maximize" title="Maximize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button>
+            <button data-button="restore" title="Restore" tabindex="-1" hidden><svg viewBox="0 0 10 10"><path d="M.5 2.5h7v7h-7zm2 0v-2h7v7h-2"/></svg></button>
+            <button data-button="close" id="closeWindowBtn" title="Close" tabindex="-1"><svg viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10"/></svg></button>
+        </div>
+    </header>
 
     <div id="songTable" role="table" aria-label="Songs">
         <div id="songTableHead" role="row"></div>
@@ -56,6 +63,7 @@
     <script src="shortcuts.js"></script>
     <script src="appDialogs.js"></script>
     <script src="songUtils.js"></script>
+    <script src="barWindows.js"></script>
     <script src="search.js"></script>
 </body>
 

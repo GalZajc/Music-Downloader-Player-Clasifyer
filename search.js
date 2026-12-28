@@ -787,6 +787,7 @@
         }
     };
     api.onEvent((type, payload) => events[type](payload));
+    setUpWindowButtons(api);
 
     load();
     api.player('state');

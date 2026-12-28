@@ -912,7 +912,8 @@ class MP3CategoryPlayer {
             this.centerCurrentSong();
         });
 
-        setUpTitleBar();
+        setUpWindowButtons(window.electronAPI);
+        watchPermutationWindow();
         new ResizeObserver(() => this.fitDownloadHeader()).observe(document.querySelector('#backupModal .modal-header'));
 
         // Task 21: Moved up for reliability
