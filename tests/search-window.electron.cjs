@@ -154,11 +154,15 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     assert.equal(await text('Studio', 'Stereo/Mono'), 'Stereo');
 
     // Searching happens in the title bar, which stays free on the right; the timeline follows the table and has its width
-    const edges = await page.evaluate(() => Object.fromEntries(['titlebar', 'songSearch', 'saveBtn', 'windowButtons', 'songTable', 'currentTime', 'duration']
+    const edges = await page.evaluate(() => Object.fromEntries(['titlebar', 'songSearch', 'searchStatus', 'saveBtn', 'windowButtons', 'songTable', 'currentTime', 'duration']
         .map(id => [id, document.getElementById(id).getBoundingClientRect().toJSON()])));
     assert.deepEqual([edges.titlebar.top, edges.titlebar.left, edges.titlebar.height], [0, 0, 32]);
     assert.equal(edges.windowButtons.right, edges.titlebar.right);
-    assert.ok(edges.saveBtn.bottom < 32 && edges.saveBtn.right < 560 && edges.windowButtons.left - edges.saveBtn.right > 300);
+    assert.ok(edges.saveBtn.bottom < 32 && edges.saveBtn.right < 600 && edges.windowButtons.left - edges.saveBtn.right > 300);
+    assert.equal(edges.songSearch.left, edges.songTable.left);
+    assert.ok(Math.abs(edges.songTable.top - edges.songSearch.bottom - edges.songSearch.top) <= 1);
+    const sign = await page.locator('.window-sign').boundingBox(); // at the right end of the field, after the number of songs
+    assert.ok(edges.searchStatus.left > edges.songSearch.left && edges.searchStatus.right <= sign.x && sign.x + sign.width < edges.songSearch.right);
     assert.equal(edges.currentTime.left, edges.songTable.left);
     assert.equal(edges.duration.right, edges.songTable.right);
     assert.deepEqual([edges.saveBtn.top, edges.saveBtn.bottom], [edges.songSearch.top, edges.songSearch.bottom]);
@@ -182,7 +186,7 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     assert.equal(await page.locator('.cell input.invalid').count(), 1);
     await page.locator('.cell input').fill('2003-07');
     await page.locator('.cell input').press('Enter');
-    assert.equal(await page.locator('#saveBtn').textContent(), 'Save (4)');
+    assert.equal(await page.locator('#saveBtn').textContent(), 'Save changes (4)');
     assert.equal(await page.locator('.cell.changed').count(), 4);
 
     // Saving reaches the classification CSV, the main window and Song Stats
@@ -292,6 +296,15 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     });
     await closeMain();
     await page.locator('#appMessageDialog[open]').waitFor();
+    assert.equal(await page.locator('#appMessageDialogText').textContent(), 'Do you want to save 1 change?');
+    await page.locator('#appMessageDialogCancel').click();
+    // The window's own button asks too, and counts a value that was only typed
+    await (await cell('Žalostna', 'Category')).click();
+    await page.locator('#choiceCustom').fill('Polka');
+    await page.locator('#closeWindowBtn').click();
+    await page.locator('#appMessageDialog[open]').waitFor();
+    assert.equal(await page.locator('#appMessageDialogText').textContent(), 'Do you want to save 2 changes?');
+    await shot(page, 'close');
     await page.locator('#appMessageDialogCancel').click();
     assert.equal(electron.windows().length, 2);
     await Promise.all([
@@ -502,7 +515,7 @@ test('Title bar buttons, settings, shortcuts and both languages', { timeout: 580
     const [search] = await Promise.all([electron.waitForEvent('window'), page.keyboard.press('Control+f')]);
     search.on('pageerror', error => errors.push(error.message));
     await search.locator('.song-row').first().waitFor();
-    assert.equal(await search.locator('#saveBtn').textContent(), 'Shrani');
+    assert.equal(await search.locator('#saveBtn').textContent(), 'Shrani spremembe');
     assert.match(await search.locator('#songTableHead').textContent(), /Sličica.*Ime.*Kategorija.*Trajanje/);
     const names = ['OK', 'Mono', 'Stereo/Mono', 'Album', 'Chrome', 'Firefox', '"Get cookies.txt LOCALLY"', '"Export AS TEXT"'];
     for (const window of [page, search]) {
@@ -510,7 +523,7 @@ test('Title bar buttons, settings, shortcuts and both languages', { timeout: 580
     }
     await button('settings').click();
     await page.locator('[data-language="en"]').click();
-    await search.waitForFunction(() => document.getElementById('saveBtn').textContent === 'Save');
+    await search.waitForFunction(() => document.getElementById('saveBtn').textContent === 'Save changes');
     assert.match(await search.locator('#songTableHead').textContent(), /Thumbnail.*Name.*Category/);
     assert.equal(await search.locator('.song-row').count(), 3);
     assert.deepEqual(errors, []);
@@ -758,6 +771,23 @@ test('Look of the window, fitting the height and the settings behind them', { ti
     await search.locator('.song-row').first().waitFor();
     assert.equal(await search.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(230, 230, 230)');
     await shot(search, 'search');
+    // Square or 16:9 pictures, in both windows at once; the main window keeps fitting its columns
+    const size = (window, selector) => window.locator(selector).first().evaluate(element => [element.clientWidth, element.clientHeight]);
+    await page.keyboard.press('Control+p');
+    await page.locator('#createPermutationSubmitBtn').click();
+    await page.locator('.thumbnail-item').first().waitFor();
+    assert.deepEqual([await size(page, '.thumbnail-item'), await size(search, '.song-row .thumb')], [[51, 51], [77, 43]]);
+    const before = await page.evaluate(() => innerWidth);
+    await settings(async () => {
+        await setting('sidebarPictureShape').selectOption('wide');
+        await setting('tablePictureShape').selectOption('square');
+    });
+    assert.deepEqual([await size(page, '.thumbnail-item'), await size(search, '.song-row .thumb'), await size(search, '.song-row .thumb img')], [[91, 51], [63, 43], [43, 43]]);
+    assert.ok(await search.locator('#songTableHead .thumb').evaluate(element => [element, element.firstElementChild ?? element].every(item => item.scrollWidth <= item.clientWidth)), 'the name of the column fits');
+    assert.deepEqual(await search.evaluate(() => { const head = document.getElementById('songTableHead'); return [head.offsetWidth, head.lastElementChild.offsetLeft + head.lastElementChild.offsetWidth]; }).then(([a, b]) => a - b), 0);
+    await page.waitForFunction(width => innerWidth === width + 40, before);
+    await shot(page, 'pictures-main');
+    await shot(search, 'pictures-search');
     await search.close();
     await settings(async () => {
         await setting('windowShade').fill('0.1');

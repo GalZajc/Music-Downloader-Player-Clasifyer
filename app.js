@@ -10,6 +10,8 @@ const DEFAULT_SETTINGS = {
     darkColumns: true,
     fitColumnWidths: false,         // false: all columns are equally wide
     miniPictureShape: 'wide',       // or 'square'
+    sidebarPictureShape: 'square',  // or 'wide'
+    tablePictureShape: 'wide',      // or 'square'
     windowShade: 0.1,               // 0 black, 1 white
     boxShade: 0.2,
     aiProgram: 'auto',              // or a key of PROGRAMS in aiPrograms.js
@@ -202,7 +204,8 @@ class MP3CategoryPlayer {
             'custom-fields': settings.alwaysShowCustomFields,
             'dark-columns': settings.darkColumns,
             'fit-columns': settings.fitColumnWidths,
-            'blue-buttons': settings.blueTitleButtons
+            'blue-buttons': settings.blueTitleButtons,
+            'wide-pictures': settings.sidebarPictureShape === 'wide'
         })) document.body.classList.toggle(name, active);
         window.electronAPI.setWindowColor(window.songUtils.applyShades(settings.windowShade, settings.boxShade).window);
         this.measureColumns();
@@ -212,8 +215,8 @@ class MP3CategoryPlayer {
 
     /** What the search window shares with this one. */
     getInterface() {
-        const { windowShade, boxShade } = this.getSettings();
-        return { language: i18n.language, shortcuts: shortcuts.all, windowShade, boxShade };
+        const { windowShade, boxShade, tablePictureShape } = this.getSettings();
+        return { language: i18n.language, shortcuts: shortcuts.all, windowShade, boxShade, tablePictureShape };
     }
 
     showShortcuts() {

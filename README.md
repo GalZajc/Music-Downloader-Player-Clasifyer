@@ -17,7 +17,7 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 
 - the title bar has buttons for downloading (`Ctrl+D`), a new permutation (`Ctrl+P`), the search (`Ctrl+F`) and the settings
 - the settings choose the language (Slovenian or English; at first the one of the system), hide the Prev / Play / Next icons, can move the buttons from the title bar into a frame with text, show the progress row with a frame around the columns, and keep the custom value fields visible
-- they also set the look: shade of the window and of the boxes, dark or plain columns, equal or fitted column widths, blue title bar buttons, and a 16:9 or square picture in the miniplayer
+- they also set the look: shade of the window and of the boxes, dark or plain columns, equal or fitted column widths, blue title bar buttons, and 16:9 or square pictures in the miniplayer, on the main page and in the search table
 - changing the music directory and importing or exporting classifications are in the settings too
 - every shortcut can be changed or removed there; all choices are kept in `Config.json`
 
@@ -75,7 +75,7 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 - facts such as duration, playlists, volume, channel and publication date are read-only
 - click a thumbnail to play or pause; `Space`, `←` / `→` and the timeline control the same player as in the main window
 - the pencil on a thumbnail replaces it with a pasted, dropped or chosen image; the old one stays next to it as `... (backup).png`
-- `Save`, `Enter` or `Ctrl+S` stores the changes: classifications go to the current classification CSV and to the `Song Stats` tables, researched values to `song_classifications_enriched.csv` and `album_match_audit.csv`; the latter are also kept in `manual_edits.json`, which wins when the table is loaded. Edits made on another computer reach the project the next time the window opens next to it
+- `Save changes`, `Enter` or `Ctrl+S` stores the changes: classifications go to the current classification CSV and to the `Song Stats` tables, researched values to `song_classifications_enriched.csv` and `album_match_audit.csv`; the latter are also kept in `manual_edits.json`, which wins when the table is loaded. Edits made on another computer reach the project the next time the window opens next to it
 - `Shift` + mouse wheel scrolls sideways, a click on a column header sorts
 
 ### 5. YouTube Downloader / Backup Tools

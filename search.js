@@ -82,7 +82,7 @@
     function updateSaveButton() {
         const count = countEdits();
         saveBtn.disabled = saving || count === 0;
-        setText(saveBtn, count ? `Save (${count})` : 'Save');
+        setText(saveBtn, count ? `Save changes (${count})` : 'Save changes');
         api.setUnsaved(count > 0);
     }
 
@@ -396,6 +396,7 @@
         };
         input.oninput = () => {
             saveBtn.disabled = saving; // the first change can be saved without leaving the field
+            api.setUnsaved(true);
             input.classList.toggle('invalid', column.type === 'date' && !isValidDate(input.value.trim()));
         };
         input.onblur = () => closeEditor();
@@ -419,7 +420,7 @@
     function openMenu(cell, row, column) {
         const current = valueOf(row, column);
         const values = column.options.map(optionValue);
-        const pick = value => { closeEditor(); setValue(row, column, value); };
+        const pick = value => { closeEditor(false); setValue(row, column, value); };
         let focused = values.indexOf(current);
         menuAnchor = [table.scrollLeft, table.scrollTop];
 
@@ -435,12 +436,14 @@
         }));
         choiceCustom.hidden = !column.custom;
         choiceCustom.value = focused === -1 ? current : '';
+        let typed = false;
+        choiceCustom.oninput = () => { typed = true; api.setUnsaved(true); };
 
         function focusChoice(index) {
             focused = index;
             [...choiceList.children].forEach((item, i) => item.classList.toggle('focused', i === index));
         }
-        finishEditor = () => {
+        finishEditor = commit => {
             finishEditor = null;
             openCell = null;
             menu.hidden = true;
@@ -448,12 +451,15 @@
             if (menu.contains(document.activeElement)) document.activeElement.blur();
             cell.classList.remove('open');
             refreshRow(row.id);
+            const value = choiceCustom.value.trim();
+            if (commit && typed && value) setValue(row, column, value); // typed, but not confirmed with Enter
+            else updateSaveButton();
             return true;
         };
         menu.onkeydown = event => {
             event.stopPropagation();
             const inCustom = document.activeElement === choiceCustom;
-            if (event.key === 'Escape') closeEditor();
+            if (event.key === 'Escape') closeEditor(false);
             else if (event.key === 'Enter') {
                 event.preventDefault();
                 if (inCustom) pick(choiceCustom.value.trim());
@@ -544,12 +550,12 @@
 
     async function confirmClose() {
         if (closing) return;
+        if (!closeEditor()) return api.answerClose(false); // the message tells which value is not valid
         closing = true;
-        closeEditor();
         const count = countEdits();
         const answer = count === 0 ? 'alternate' : await window.appDialogs.choose(
-            `${count} ${count === 1 ? 'change is' : 'changes are'} not saved yet.`,
-            { title: 'Close search', confirmLabel: 'Save', alternateLabel: 'Discard' }
+            count === 1 ? 'Do you want to save 1 change?' : `Do you want to save ${count} changes?`,
+            { title: 'Close search', confirmLabel: 'Save changes', alternateLabel: 'Discard' }
         );
         const close = answer === 'alternate' || (answer === 'primary' && await save());
         closing = false;
@@ -749,6 +755,11 @@
     /** Language and shortcuts chosen in the main window. */
     function useInterface(settings) {
         songUtils.applyShades(settings.windowShade, settings.boxShade);
+        const square = settings.tablePictureShape === 'square';
+        if (document.body.classList.contains('square-pictures') !== square) {
+            document.body.classList.toggle('square-pictures', square);
+            if (columns.length) renderHead(); // the table gets another width
+        }
         shortcuts.set(settings.shortcuts);
         i18n.setLanguage(settings.language);
     }

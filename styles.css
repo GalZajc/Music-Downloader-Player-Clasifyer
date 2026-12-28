@@ -801,12 +801,20 @@ button:active {
 }
 
 /* Thumbnail Sidebar */
+body {
+    --picture-width: 55px;      /* in the sidebar; the height is always 55 */
+}
+
+body.wide-pictures {
+    --picture-width: 95px;
+}
+
 .sidebar-wrapper {
     display: flex;
     flex-direction: column;
     border-left: 1px solid color-mix(in srgb, var(--on-window) 18%, var(--window));
     position: relative;
-    width: 65px;
+    width: calc(var(--picture-width) + 10px);
 }
 
 #centerSongBtn {
@@ -832,7 +840,7 @@ button:active {
 }
 
 .thumbnail-sidebar {
-    width: 65px;
+    width: calc(var(--picture-width) + 10px);
     height: 100%;
     flex-grow: 1;
     overflow-y: auto;
@@ -854,7 +862,7 @@ button:active {
 }
 
 .thumbnail-item {
-    width: 55px;
+    width: var(--picture-width);
     height: 55px;
     background-color: #000;
     cursor: pointer;
@@ -964,8 +972,6 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
     top: 0 !important;
     transform: none !important;
     margin: 0 auto !important;
-    border-radius: 8px !important;
-    /* Rounded corners as requested */
     /* Maintain default width of .modal-content or .playlist-modal-content */
 }
 
@@ -2485,6 +2491,7 @@ body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .cla
 .modal-content.in-bar {
     position: absolute;
     inset: calc(-1 * var(--bar)) 0 0 !important;
+    border-radius: 0;
 }
 
 .modal-content.full-bleed-modal.in-bar {
