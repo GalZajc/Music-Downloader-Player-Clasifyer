@@ -13,15 +13,27 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 
 ## Main Features
 
+### Title Bar and Settings
+
+- the title bar has buttons for downloading (`Ctrl+D`), a new permutation (`Ctrl+P`), the search (`Ctrl+F`) and the settings
+- the settings choose the language (Slovenian or English; at first the one of the system), hide the Prev / Play / Next icons, can move the buttons from the title bar into a frame with text, show the progress row with a frame around the columns, and keep the custom value fields visible
+- they also set the look: shade of the window and of the boxes, dark or plain columns, equal or fitted column widths, blue title bar buttons, and a 16:9 or square picture in the miniplayer
+- changing the music directory and importing or exporting classifications are in the settings too
+- every shortcut can be changed or removed there; all choices are kept in `Config.json`
+
 ### 1. Local Music Player
 
-- Prev / Play / Next controls
+- Prev / Play / Next icons (can be hidden in the settings; `Space`, `←`/`→` and media keys work without them)
 - timeline scrubbing
 - optional `Auto Next`
 - optional audio `Normalize`
 - optional `Mono`
 - quick open in system player
 - quick open on YouTube for tracks that include a YouTube video ID in the filename
+- pointing at a sidebar thumbnail shows the classification, playlists, YouTube channel and upload date; videos that `Song Stats` does not know are looked up with `yt-dlp` and remembered in `YouTube_Backup_Data/video_info.json`
+- the window opens as wide as the classification columns; `Shift+M` makes it that wide again, `Ctrl+Shift+M` makes it as high as the longest column
+- `M` switches to a miniplayer with only the player and the current picture, and back; it can be dragged by any free spot
+- in the miniplayer a click on the picture plays or pauses, a double click leaves only a resizable picture with a thin timeline while the mouse is over it
 
 ### 2. Song Classification
 
@@ -33,7 +45,7 @@ This repository is intentionally cleaned for public sharing. Personal data such 
   - `Version`
 - import existing classification CSV
 - export current classification CSV
-- keyboard shortcut: `Enter` confirms the current song classification
+- keyboard shortcut: `Enter` confirms the current song classification, also from a custom value field
 
 ### 3. Permutation Builder
 
@@ -41,7 +53,12 @@ This repository is intentionally cleaned for public sharing. Personal data such 
 - optional playlist filter
 - optional explicit song filter
 - optional duration range filter
-- import/export permutation filter configs
+- import/export permutation filter configs; the import menu lists the files in `Saved Permutation Configs`, and files chosen elsewhere can be copied there
+- `Smart permutation`: a JavaScript function `select(songs)` chooses the songs instead of the check boxes, for conditions such as "S++ or anything by one artist, but nothing live"
+  - `Automatic` sends the description to an AI program that is installed and signed in on this computer (Claude Code, Codex or Antigravity CLI) and fills in the script; the request contains the field descriptions, the values in use and the names of the playlists, not the list of songs
+  - `Copy prompt for an AI` copies the same request for any other AI, with the path of the table of all songs (`Saved Permutation Configs/AI/songs.csv`) or, if chosen in the settings, with the table itself (about 2 MB for 9000 songs)
+  - scripts run isolated: no files, no network, no access to the app, and at most 15 seconds
+  - the saved config holds the manual choices, then the description and the script
 
 ### 4. Search Window (`Ctrl+F`)
 
@@ -154,6 +171,12 @@ Core app files:
 - [`app.js`](./app.js): main renderer logic for player, classification, filtering, UI state
 - [`searchWindow.js`](./searchWindow.js), [`search.html`](./search.html), [`search.js`](./search.js), [`search.css`](./search.css): search window
 - [`songTable.js`](./songTable.js): data of the search table and saving to `Song Stats`
+- [`settingsDialog.js`](./settingsDialog.js), [`shortcuts.js`](./shortcuts.js): settings and keyboard shortcuts
+- [`smartPermutation.js`](./smartPermutation.js), [`songFacts.js`](./songFacts.js), [`aiPrograms.js`](./aiPrograms.js): smart permutations: panel and isolated script, song data and AI request, calling the AI programs (models are set there)
+- [`configPicker.js`](./configPicker.js): import menu of the permutation builder
+- [`miniPlayer.js`](./miniPlayer.js), [`windowModes.js`](./windowModes.js): miniplayer in the page and its window
+- [`i18n.js`](./i18n.js): Slovenian translation of every text
+- [`videoDetails.js`](./videoDetails.js): YouTube channel and upload date of a song
 - [`thumbnails.js`](./thumbnails.js): finding and replacing thumbnails
 - [`audioChannels.js`](./audioChannels.js): stereo/mono measurement
 - [`ytBackup.js`](./ytBackup.js): YouTube backup / restore / unavailable handling logic

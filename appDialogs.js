@@ -13,12 +13,13 @@
         if (active || queue.length === 0) return;
         active = queue.shift();
         const { text, options, needsDecision } = active;
-        title.textContent = options.title ?? (needsDecision ? 'Confirm' : 'Music Player');
-        message.textContent = text;
-        accept.textContent = options.confirmLabel ?? 'OK';
+        title.textContent = t(options.title ?? (needsDecision ? 'Confirm' : 'Music Player'));
+        message.textContent = text.split('\n\n').map(t).join('\n\n');
+        accept.textContent = t(options.confirmLabel ?? 'OK');
         cancel.hidden = !needsDecision;
+        cancel.textContent = t(options.cancelLabel ?? 'Cancel');
         alternate.hidden = !options.alternateLabel;
-        alternate.textContent = options.alternateLabel ?? '';
+        alternate.textContent = t(options.alternateLabel ?? '');
 
         // A dismissed confirmation is always cancellation. Avoid retaining the
         // return value from a previous confirmation accepted with OK.

@@ -4,26 +4,34 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Music Downloader + Player + Clasifyer</title>
+    <title data-no-translation>Music Downloader + Player + Clasifyer</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 
 <body>
+    <header id="titlebar">
+        <img src="assets/app.png" alt="">
+        <span id="windowTitle" data-no-translation>Music Downloader + Player + Clasifyer</span>
+        <div id="titleButtons">
+            <button id="downloadMusicBtn" class="action" data-action="download" data-shortcut="download" data-description="Download music"><svg viewBox="0 0 16 16"><path d="M8 1.5v12m-5-5 5 5 5-5"/></svg></button>
+            <button id="createPermutationBtn" class="action" data-action="permutation" data-shortcut="permutation" data-description="Create permutation"><svg viewBox="0 0 16 16"><path class="filled" d="M6 2.2 7.5 6.5 11.8 8 7.5 9.5 6 13.8 4.5 9.5 .2 8 4.5 6.5ZM12.6 1l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z"/></svg></button>
+            <button id="searchBtn" class="action" data-action="search" data-shortcut="search" data-description="Search songs"><svg viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4.5 4.5"/></svg></button>
+            <button id="settingsBtn" data-action="settings" title="Settings"><img src="assets/settings.svg" alt=""></button>
+        </div>
+    </header>
+
     <div class="app-layout">
         <div class="main-container">
-            <!-- Header Section -->
-            <div class="section header-section">
+            <!-- Buttons with text; shown instead of the ones in the title bar when chosen in the settings -->
+            <div id="toolbar" class="section header-section" hidden>
                 <div class="header-left">
-                    <button id="browseBtn">📁 Change Music Dir</button>
-                    <button id="importCSVBtn"><span class="arrow-icon white-icon">🡇</span> Import
-                        Classifications</button>
-                    <button id="exportCSVBtn"><span class="arrow-icon white-icon">🡇</span> Export
-                        Classifications</button>
+                    <button data-action="browse">📁 Change Music Dir</button>
+                    <button data-action="importCSV"><span class="arrow-icon white-icon">🡇</span> Import Classifications</button>
+                    <button data-action="exportCSV"><span class="arrow-icon white-icon">🡇</span> Export Classifications</button>
                 </div>
                 <div class="header-right">
-                    <button id="downloadMusicBtn" class="primary-btn"><span class="arrow-icon">🡇</span> Download
-                        Music</button>
-                    <button id="createPermutationBtn" class="primary-btn">✨ Create Permutation</button>
+                    <button class="primary-btn" data-action="download"><span class="arrow-icon">🡇</span> Download Music</button>
+                    <button class="primary-btn" data-action="permutation">✨ Create Permutation</button>
                 </div>
             </div>
 
@@ -41,14 +49,13 @@
                 </div>
 
                 <div class="control-section-inner" style="justify-content: flex-start;">
-                    <button id="prevBtn">⏮ Prev</button>
-                    <button id="playPauseBtn">⏯ Play</button>
-                    <button id="nextBtn">⏭ Next</button>
-                    <button id="openPlayerBtn">🎵 System Player</button>
-                    <button id="openYTBtn">📺 YouTube</button>
-
-
-
+                    <span id="transportButtons">
+                        <button id="prevBtn" class="icon-btn" data-shortcut="previous" data-description="Previous"><svg viewBox="0 0 16 16"><path d="M1 1h3v14H1zM15 1v14L5 8z"/></svg></button>
+                        <button id="playPauseBtn" class="icon-btn" data-shortcut="playPause" data-description="Play / Pause"><svg viewBox="0 0 16 16"><path class="play-shape" d="M2 0.5v15L15 8z"/><path class="pause-shape" d="M2 1h4.5v14H2zM9.5 1H14v14H9.5z"/></svg></button>
+                        <button id="nextBtn" class="icon-btn" data-shortcut="next" data-description="Next"><svg viewBox="0 0 16 16"><path d="M12 1h3v14h-3zM1 1v14l10-7z"/></svg></button>
+                    </span>
+                    <button id="openPlayerBtn" class="icon-btn" title="Open in system player"><img src="assets/viewer.svg" alt="System player"></button>
+                    <button id="openYTBtn" class="icon-btn" title="Open on YouTube"><img src="assets/youtube.svg" alt="YouTube"></button>
                     <label class="checkbox-label">
                         <input type="checkbox" id="autoNextCheck" checked>
                         Auto Next
@@ -69,9 +76,9 @@
                 <div class="section-header"
                     style="display: flex; align-items: center; border: none; background: none; padding-left: 0;">
                     <div class="section-title"
-                        style="margin-bottom: 0; border: none; background: none; color: #e0e0e0; padding: 0;">
+                        style="margin-bottom: 0; border: none; background: none; padding: 0;">
                         Classifications
-                        <small style="color: #aaa; margin-left: 2px;">(press ⏎ to confirm)</small>
+                        <small id="confirmHint" style="margin-left: 2px;"></small>
                     </div>
                     <span style="font-size: 16px; color: #555; margin: 0 8px;">|</span>
                     <div id="stats" class="header-stats"></div>
@@ -85,6 +92,12 @@
 
         </div>
 
+        <!-- Picture of the current song; only in the miniplayer -->
+        <div id="miniPicture">
+            <img alt="">
+            <input type="range" id="pictureTimeline" min="0" max="100" value="0" step="0.1" aria-label="Position">
+        </div>
+
         <!-- Thumbnail Sidebar -->
         <div class="sidebar-wrapper">
             <!-- Width handled by CSS (55px), just centering here -->
@@ -95,44 +108,111 @@
         </div>
     </div>
 
+    <div id="sidebarTooltip" hidden></div>
+
+    <dialog id="settings" tabindex="-1">
+        <div class="languages">
+            <button data-language="sl" data-no-translation title="Slovenščina"><img src="assets/sl.svg" alt="Slovenščina"></button>
+            <button data-language="en" data-no-translation title="English"><img src="assets/en.svg" alt="English"></button>
+            <button id="closeSettings" title="Close"><svg viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
+        </div>
+        <label><input type="checkbox" id="transportCheck" data-setting="showTransportButtons"> <span>Show Prev / Play / Next below the timeline</span></label>
+        <label><input type="checkbox" id="toolbarCheck" data-setting="toolbarInWindow"> <span>Show the buttons with text in a frame at the top instead of in the title bar</span></label>
+        <label><input type="checkbox" data-setting="blueTitleButtons"> <span>Blue background of the buttons in the title bar</span></label>
+        <label><input type="checkbox" id="frameCheck" data-setting="showClassificationFrame"> <span>Show the progress row and a frame around the classification columns</span></label>
+        <label><input type="checkbox" data-setting="darkColumns"> <span>Dark inside of the classification columns</span></label>
+        <label><input type="checkbox" data-setting="fitColumnWidths"> <span>Fit the width of each classification column to its content</span></label>
+        <label><input type="checkbox" id="customCheck" data-setting="alwaysShowCustomFields"> <span>Always show the custom value fields, not only when Other is chosen</span></label>
+        <label><span>Window color</span> <input type="range" min="0" max="1" step="0.01" data-setting="windowShade"><output></output></label>
+        <label><span>Color of the boxes</span> <input type="range" min="0" max="1" step="0.01" data-setting="boxShade"><output></output></label>
+        <label><span>Picture in the miniplayer</span> <select data-setting="miniPictureShape">
+            <option value="wide">16:9</option>
+            <option value="square">Square</option>
+        </select></label>
+        <label><span>AI for smart permutations</span> <select data-setting="aiProgram">
+            <option value="auto">First one that is signed in</option>
+            <option value="claude" data-no-translation>Claude Code</option>
+            <option value="codex" data-no-translation>Codex</option>
+            <option value="antigravity" data-no-translation>Antigravity</option>
+        </select></label>
+        <label><input type="checkbox" data-setting="tableInPrompt"> <span>Put the whole song table into the copied AI prompt, not only the path of its file</span></label>
+        <div class="settings-files">
+            <button data-action="browse">📁 Change Music Dir</button>
+            <button data-action="importCSV"><span class="arrow-icon white-icon">🡇</span> Import Classifications</button>
+            <button data-action="exportCSV"><span class="arrow-icon white-icon">🡇</span> Export Classifications</button>
+        </div>
+        <p class="hint">Click a shortcut and press a new combination. Esc cancels, Delete removes it. Changes save automatically.</p>
+        <p class="hint">Media keys on the keyboard always work too.</p>
+        <p id="shortcutMessage" role="status"></p>
+        <table>
+            <thead><tr><th>Action</th><th>Shortcut</th></tr></thead>
+            <tbody id="shortcutRows"></tbody>
+        </table>
+    </dialog>
+
     <!-- Permutation Config Modal -->
     <div id="permutationModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Create New Permutation</h2>
+                <p class="modal-subtitle">Check all options you want to include in your song permutation</p>
                 <span class="close">×</span>
             </div>
             <div class="modal-body">
-                <p class="modal-subtitle">Check all options you want to include in your song permutation</p>
-                <div class="filter-options">
-                    <div class="horizontal-scroll">
-                        <div id="permutationContent"></div>
+                <div id="manualFilters">
+                    <div class="filter-options">
+                        <div class="horizontal-scroll">
+                            <div id="permutationContent"></div>
+                        </div>
+                    </div>
+                    <div class="playlist-trigger-section">
+                        <button id="openPlaylistSelectorBtn">Select Playlists (Optional)</button>
+                        <span id="selectedPlaylistsCount">All selected</span>
+                    </div>
+                    <div class="playlist-trigger-section">
+                        <button id="openSongSelectorBtn">Select Songs (Optional)</button>
+                        <span id="selectedSongsCount">All selected</span>
+                    </div>
+                    <div class="duration-filter-section">
+                        <label for="minDuration">Min Duration (min or mm:ss):</label>
+                        <input type="text" id="minDuration" step="0.1" placeholder="Min">
+                        <span>to</span>
+                        <input type="text" id="maxDuration" step="0.1" placeholder="Max">
                     </div>
                 </div>
-                <div class="playlist-trigger-section">
-                    <button id="openPlaylistSelectorBtn">Select Playlists (Optional)</button>
-                    <span id="selectedPlaylistsCount">None selected</span>
-                </div>
-                <div class="playlist-trigger-section">
-                    <button id="openSongSelectorBtn">Select Songs (Optional)</button>
-                    <span id="selectedSongsCount">None selected</span>
-                </div>
-                <div class="duration-filter-section">
-                    <label for="minDuration">Min Duration (min or mm:ss):</label>
-                    <input type="text" id="minDuration" step="0.1" placeholder="Min">
-                    <span>to</span>
-                    <input type="text" id="maxDuration" step="0.1" placeholder="Max">
-                </div>
 
-                <div id="durationProgressBarContainer" style="display: none; margin-top: 15px;"></div>
+                <label id="smartRow"><input type="checkbox" id="smartCheck"> <span>Smart permutation</span></label>
+                <div id="smartPanel" hidden>
+                    <textarea id="smartWish" rows="1" placeholder="Describe which songs you want, for example: S++ songs or anything by Sabaton, but nothing live"></textarea>
+                    <div class="smart-buttons">
+                        <button id="askAIBtn" title="An AI on this computer writes the script">Automatic</button>
+                        <button id="copyRequestBtn" title="Copies a prompt with everything an AI needs to know">Copy prompt for an AI</button>
+                        <span id="smartStatus" role="status"></span>
+                    </div>
+                    <textarea id="smartScript" rows="3" spellcheck="false" placeholder="Script that chooses the songs. The AI writes it; you can also paste or change it."></textarea>
+                </div>
             </div>
             <div class="modal-footer">
-                <button id="importConfigBtn">Import Config</button>
+                <button id="importConfigBtn">Import Config ▾</button>
                 <button id="exportConfigBtn">Export Config</button>
                 <button id="createPermutationSubmitBtn">Create Permutation</button>
             </div>
         </div>
+        <div id="configMenu" popover></div>
     </div>
+
+    <dialog id="copyConfigs">
+        <form method="dialog">
+            <header class="modal-header"><h2>Copy into the program's folder?</h2></header>
+            <p>The copied files will be in the import menu. There are more in the same folder; check the ones you want.</p>
+            <label class="playlist-item checkbox-item header-row"><input type="checkbox" id="copyConfigsAll"> <span>Select All</span></label>
+            <div id="copyConfigsList" class="playlist-list"></div>
+            <footer class="modal-footer">
+                <button value="">Don't copy</button>
+                <button class="primary-btn" value="copy">Copy</button>
+            </footer>
+        </form>
+    </dialog>
 
     <!-- Playlist Selection Modal -->
     <div id="playlistModal" class="modal">
@@ -294,22 +374,16 @@
         <div class="modal-content backup-modal-content full-bleed-modal">
             <div class="modal-header">
                 <h2><span class="arrow-icon">🡇</span> Download Music from YouTube</h2>
+                <div class="header-buttons">
+                    <button id="browseTakeoutBtn">📁 Change Takeout Playlists Dir</button>
+                    <button id="manageDeletedBtn" class="deleted-btn"
+                        title="These files were previously downloaded but have been deleted from disk. Select files to restore (re-download) them.">🗑 Songs I Deleted</button>
+                    <button id="manageUnavailableBtn" class="unavailable-btn"
+                        title="Videos marked as unavailable will be skipped by standard downloads. You can retry downloading them or ignore them to hide them from this list.">⚠ Unavailable Songs</button>
+                </div>
                 <span class="close-backup">×</span>
             </div>
             <div class="modal-body">
-                <!-- Top row: Buttons only -->
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <button id="browseTakeoutBtn">📁 Change Takeout Playlists Dir</button>
-                    <span style="flex: 1;"></span>
-                    <button id="manageDeletedBtn" class="deleted-btn"
-                        title="These files were previously downloaded but have been deleted from disk. Select files to restore (re-download) them."
-                        style="padding: 8px 12px;">🗑 Songs I Deleted</button>
-                    <button id="manageUnavailableBtn" class="unavailable-btn"
-                        title="Videos marked as unavailable will be skipped by standard downloads. You can retry downloading them or ignore them to hide them from this list."
-                        style="padding: 8px 12px;">⚠ Unavailable Songs</button>
-                </div>
-
-                <!-- Playlist selector - starts immediately after folder row -->
                 <div class="backup-playlist-section">
                     <div
                         style="display: flex; align-items: center; padding: 5px 5px 5px 5px; cursor: default; background-color: #2a2a2a; border-bottom: 1px solid #444;">
@@ -563,8 +637,14 @@
             </footer>
         </form>
     </dialog>
+    <script src="i18n.js"></script>
+    <script src="shortcuts.js"></script>
+    <script src="settingsDialog.js"></script>
+    <script src="miniPlayer.js"></script>
     <script src="appDialogs.js"></script>
     <script src="songUtils.js"></script>
+    <script src="smartPermutation.js"></script>
+    <script src="configPicker.js"></script>
     <script src="ytBackup.js"></script>
     <script src="takeoutManager.js"></script>
     <script src="app.js"></script>

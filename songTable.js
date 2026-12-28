@@ -290,6 +290,19 @@ function readStats(folders) {
 }
 
 // ------------------------------------------------------------------ public API
+/** Channel and upload date of every video the Song Stats tables know. */
+function readVideoFacts(folders) {
+    const table = readFirst(listFolders(folders), ENRICHED_FILE);
+    const facts = new Map();
+    if (!table) return facts;
+    const channel = table.header.indexOf('Channel');
+    const published = table.header.indexOf('Published');
+    for (const [id, { fields }] of table.byId) {
+        if (fields[channel] || fields[published]) facts.set(id, { channel: fields[channel] ?? '', published: fields[published] ?? '' });
+    }
+    return facts;
+}
+
 function readPlaylists(file) {
     const bySong = new Map();
     if (!fs.existsSync(file)) return bySong;
@@ -363,4 +376,4 @@ function saveSongStats(folders, { stats = {}, classification = {} }) {
     return Object.fromEntries(Object.keys(stats).map(id => [id, statsValues(id, enriched, albums, edits)]));
 }
 
-module.exports = { statsFolders, loadSongTable, saveSongStats, parseCsv, isValidDate, ENRICHED_FILE, ALBUM_FILE, EDITS_FILE };
+module.exports = { statsFolders, readVideoFacts, loadSongTable, saveSongStats, parseCsv, isValidDate, ENRICHED_FILE, ALBUM_FILE, EDITS_FILE };

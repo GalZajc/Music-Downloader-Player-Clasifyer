@@ -36,7 +36,7 @@
 }
 
 #searchStatus {
-    color: #999;
+    opacity: 0.7;
     white-space: nowrap;
 }
 
@@ -65,6 +65,7 @@
     border: 1px solid #555;
     border-radius: var(--radius);
     background: #1f1f1f;
+    color: #e0e0e0;
 }
 
 .search-window ::-webkit-scrollbar {
@@ -74,7 +75,7 @@
 
 .search-window ::-webkit-scrollbar-track,
 .search-window ::-webkit-scrollbar-corner {
-    background: #1a1a1a;
+    background: transparent;
 }
 
 .search-window ::-webkit-scrollbar-thumb {
@@ -347,7 +348,10 @@
     height: 14px;
     font-size: 10px;
     font-variant-numeric: tabular-nums;
-    color: #b0b0b0;
+}
+
+.search-player span {
+    opacity: 0.8;
 }
 
 /* Room for "00:00", so the bar keeps its length while the time runs */
@@ -404,4 +408,8 @@
 
 #thumbnailDrop.error {
     color: #ff7b6e;
+}
+
+:focus-visible {
+    outline: 1px solid #5a9fd4;
 }

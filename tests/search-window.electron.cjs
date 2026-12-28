@@ -10,7 +10,7 @@ const { _electron } = require('playwright');
 
 const APP = path.resolve(__dirname, '..');
 const APP_FILES = ['main.js', 'preload.js', 'app.js', 'appDialogs.js', 'songUtils.js', 'ytBackup.js', 'takeoutManager.js', 'youtubeOAuth.js',
-    'playlistTransaction.js', 'searchWindow.js', 'songTable.js', 'thumbnails.js', 'audioChannels.js', 'searchPreload.js', 'search.js', 'index.html',
+    'playlistTransaction.js', 'searchWindow.js', 'songTable.js', 'videoDetails.js', 'thumbnails.js', 'audioChannels.js', 'searchPreload.js', 'search.js', 'i18n.js', 'shortcuts.js', 'settingsDialog.js', 'miniPlayer.js', 'windowModes.js', 'smartPermutation.js', 'configPicker.js', 'songFacts.js', 'aiPrograms.js', 'index.html',
     'search.html', 'styles.css', 'search.css', 'classification_config.json', 'placeholder.png', 'package.json'];
 const SONGS = [ // title, id, FFmpeg source
     ['Avril _ Runaway (Live)', 'AAAAAAAAAAA', 'sine=f=440:d=6'],
@@ -28,7 +28,7 @@ const QuietWindow = class BrowserWindow extends electron.BrowserWindow {
     constructor(options) {
         super({ ...options, show: false, webPreferences: { ...options.webPreferences, backgroundThrottling: false } });
         this.webContents.setAudioMuted(true);
-        this.showInactive();
+        if (options.show !== false) this.showInactive();
     }
     show() { this.showInactive(); }
     focus() {}
@@ -48,6 +48,7 @@ function createFixture(t) {
     const csv = path.join(app, 'Song Classifications', 'songs.csv');
     for (const dir of [audio, stats, thumbs, path.dirname(csv), path.join(app, 'YouTube_Backup_Data')]) fs.mkdirSync(dir, { recursive: true });
     for (const file of APP_FILES) fs.copyFileSync(path.join(APP, file), path.join(app, file));
+    fs.cpSync(path.join(APP, 'assets'), path.join(app, 'assets'), { recursive: true });
     fs.writeFileSync(path.join(app, 'launcher.js'), LAUNCHER);
     fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({ name: 'search-window-test', main: 'launcher.js' }));
     for (const [title, id, source] of SONGS) {
@@ -56,33 +57,50 @@ function createFixture(t) {
     fs.copyFileSync(path.join(APP, 'placeholder.png'), path.join(thumbs, 'Runaway (Studio)-(BBBBBBBBBBB).png'));
     fs.writeFileSync(csv, 'video_id,Category,Tier,Happyness,Version\nAAAAAAAAAAA,"Rock","S"," 0","Live - Good"\nBBBBBBBBBBB,"Rock","A","+1","Studio - Good"\n');
     fs.writeFileSync(path.join(stats, 'song_classifications_enriched.csv'),
-        'video_id,Name,Artist,Original_Artist,Kind,Date,Original_Date,Published,Review,Check\r\n'
-        + 'AAAAAAAAAAA,Runaway,Avril,Avril,original,,2002,2010-01-01,uncertain,\r\nBBBBBBBBBBB,Runaway,Avril,Avril,original,2002,2002,2010-01-01,supported,\r\n');
+        'video_id,Name,Artist,Original_Artist,Kind,Date,Original_Date,Published,Review,Check,Channel\r\n'
+        + 'AAAAAAAAAAA,Runaway,Avril,Avril,original,,2002,2010-01-01,uncertain,,Avril TV\r\nBBBBBBBBBBB,Runaway,Avril,Avril,original,2002,2002,2010-01-01,supported,,Avril TV\r\n');
     fs.writeFileSync(path.join(app, 'YouTube_Backup_Data', 'playlist_data.json'), JSON.stringify({ P1: { title: 'Poletje', video_ids: ['BBBBBBBBBBB'] } }));
-    fs.writeFileSync(path.join(app, 'Config.json'), JSON.stringify({ musicDirectory: audio.replace(/\\/g, '/'), lastCSVFile: csv }));
+    fs.writeFileSync(path.join(app, 'Config.json'), JSON.stringify({ musicDirectory: audio.replace(/\\/g, '/'), lastCSVFile: csv, language: 'en' }));
     return { root, app, stats, thumbs, csv };
 }
 
-test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 58000 }, async t => {
-    const { root, app, stats, thumbs, csv } = createFixture(t);
+async function launch(t, { root, app, programs }) {
     const ffmpegDir = path.dirname(execFileSync(process.platform === 'win32' ? 'where' : 'which', ['ffmpeg'], { encoding: 'utf8' }).split(/\r?\n/)[0]);
+    const searchPath = [programs, ffmpegDir].filter(Boolean).join(path.delimiter);
     const electron = await _electron.launch({
         executablePath: require(path.join(APP, 'node_modules', 'electron')),
         args: ['.', `--user-data-dir=${path.join(root, 'profile')}`],
         cwd: app,
-        env: { ...process.env, PATH: ffmpegDir, Path: ffmpegDir }
+        env: { ...process.env, PATH: searchPath, Path: searchPath }
     });
     const child = electron.process();
     t.after(async () => {
         if (child.exitCode === null) {
             const exited = new Promise(done => child.once('exit', done));
-            if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
-            else child.kill('SIGKILL');
+            if (process.platform === 'win32') {
+                try {
+                    execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+                } catch { /* also reported when one of its helper processes ended by itself meanwhile */ }
+            } else child.kill('SIGKILL');
             await exited;
         }
-        fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        for (let attempt = 0; ; attempt++) { // Windows lets go of the files of a stopped program with a delay
+            try {
+                return fs.rmSync(root, { recursive: true, force: true });
+            } catch (error) {
+                if (attempt === 20) throw error;
+                await new Promise(done => setTimeout(done, 300));
+            }
+        }
     });
     electron.context().setDefaultTimeout(8000);
+    return electron;
+}
+
+test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 58000 }, async t => {
+    const fixture = createFixture(t);
+    const { root, app, stats, thumbs, csv } = fixture;
+    const electron = await launch(t, fixture);
 
     const errors = [];
     const main = await electron.firstWindow();
@@ -292,5 +310,615 @@ test('Ctrl+F searches, edits, saves and controls the shared player', { timeout: 
     await page.locator('#appMessageDialogConfirm').click();
     await closed;
     assert.match(fs.readFileSync(csv, 'utf8'), /\nCCCCCCCCCCC,"","F","",""\n/);
+    assert.deepEqual(errors, []);
+});
+
+test('Main window keeps the keyboard free and describes songs in the sidebar', { timeout: 58000 }, async t => {
+    const fixture = createFixture(t);
+    const { app } = fixture;
+    fs.writeFileSync(path.join(app, 'YouTube_Backup_Data', 'video_info.json'), JSON.stringify({ CCCCCCCCCCC: { channel: 'Žalost TV', published: '2020-02-02' } }));
+    const electron = await launch(t, fixture);
+    const errors = [];
+    const page = await electron.firstWindow();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+
+    // The window is exactly as wide as its columns
+    assert.deepEqual(await page.evaluate(() => {
+        const area = document.querySelector('.classifications-container .horizontal-scroll');
+        const last = document.getElementById('classificationsContent').lastElementChild.getBoundingClientRect();
+        return [area.scrollWidth, Math.abs(area.getBoundingClientRect().right - last.right) < 2];
+    }), [await page.evaluate(() => document.querySelector('.classifications-container .horizontal-scroll').clientWidth), true]);
+
+    await page.locator('#autoNextCheck').uncheck();
+    await page.locator('#createPermutationBtn').click();
+    await page.locator('#createPermutationSubmitBtn').click();
+    await page.waitForFunction(() => document.querySelectorAll('#thumbnailSidebar img').length === 3);
+    const position = async () => Number((await page.locator('#songInfoLeft').textContent()).split('/')[0]);
+    const focus = () => page.evaluate(() => document.activeElement.tagName);
+
+    for (const id of ['nextBtn', 'prevBtn', 'playPauseBtn', 'centerSongBtn']) {
+        await page.locator(`#${id}`).click();
+        await page.waitForFunction(() => document.activeElement === document.body);
+    }
+    assert.equal(await position(), 1);
+    await page.waitForFunction(() => document.getElementById('audioPlayer').paused);
+
+    // Arrows move the song, never the chosen value
+    for (let i = 0; i < 2; i++) await page.locator('label[for="Category_Rock"]').click();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('#Category_Rock').isChecked(), true);
+
+    // Enter confirms a custom value; pressed twice it does not skip a song
+    for (const [column, value] of [['Tier', 'S'], ['Happyness', '+1'], ['Version', 'Live - Good']]) await page.locator(`[id="${column}_${value}"]`).check();
+    const id = await page.locator('#songInfoLeft span').textContent();
+    assert.equal(await page.locator('.other-input:visible').count(), 0);
+    await page.locator('label[for="Category_Other"]').click();
+    assert.equal(await focus(), 'INPUT');
+    await page.keyboard.type('Moja zvrst');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('songInfoLeft').textContent.startsWith('2/'));
+    assert.equal(await focus(), 'BODY');
+    assert.match(fs.readFileSync(fixture.csv, 'utf8'), new RegExp(`${id.slice(1, -1)},"Moja zvrst","S","\\+1","Live - Good"`));
+    await page.evaluate(() => {
+        for (const column of ['Category', 'Tier', 'Happyness', 'Version']) document.getElementsByName(column)[0].checked = true;
+        for (let i = 0; i < 2; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+    });
+    await page.waitForFunction(() => document.getElementById('songInfoLeft').textContent.startsWith('3/'));
+    await page.waitForTimeout(300);
+    assert.equal(await position(), 3);
+
+    const describe = async title => {
+        for (const item of await page.locator('.thumbnail-item').all()) {
+            await item.hover();
+            const text = await page.locator('#sidebarTooltip').textContent();
+            if (!text.startsWith(`Name: ${title}`)) continue;
+            await page.waitForFunction(() => !/Uploaded: -/.test(document.getElementById('sidebarTooltip').textContent));
+            return page.locator('#sidebarTooltip').textContent();
+        }
+    };
+    assert.match(await describe('Runaway (Studio)'), /Playlists: Poletje\nChannel: Avril TV\nUploaded: 2010-01-01/);
+    assert.match(await describe('Žalostna pesem'), /Playlists: -\nChannel: Žalost TV\nUploaded: 2020-02-02/);
+
+    assert.deepEqual(errors, []);
+});
+
+test('Title bar buttons, settings, shortcuts and both languages', { timeout: 58000 }, async t => {
+    const fixture = createFixture(t);
+    const electron = await launch(t, fixture);
+    const errors = [];
+    const page = await electron.firstWindow();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+    const button = action => page.locator(`#titlebar [data-action="${action}"]`);
+    const config = async condition => {
+        const file = path.join(fixture.app, 'Config.json');
+        for (let i = 0; i < 60; i++) {
+            try {
+                if (condition(JSON.parse(fs.readFileSync(file, 'utf8')))) return;
+            } catch { /* just being written */ }
+            await page.waitForTimeout(50);
+        }
+        assert.fail(`Config.json never satisfied ${condition}`);
+    };
+    const closeModal = id => page.evaluate(name => { document.getElementById(name).style.display = 'none'; }, id);
+
+    // As high as the bar, beside the system buttons
+    const boxes = [];
+    for (const action of ['download', 'permutation', 'search', 'settings']) boxes.push(await button(action).boundingBox());
+    assert.ok(boxes.every((box, i) => box.y === 0 && box.width === 46 && box.height === 32 && box.x === boxes[0].x + i * 46));
+    if (process.platform === 'win32') {
+        assert.ok(Math.abs(await page.evaluate(() => innerWidth) - boxes[3].x - 4 * 46) <= 2);
+    }
+    assert.deepEqual(await page.locator('#titleButtons button').evaluateAll(items => items.map(item => item.title)),
+        ['(Ctrl+D) Download music', '(Ctrl+P) Create permutation', '(Ctrl+F) Search songs', 'Settings']);
+
+    // Shortcuts open the windows, but not one over the other
+    await page.keyboard.press('Control+d');
+    await page.locator('#backupModal').waitFor();
+    await page.waitForFunction(() => document.getElementById('backupStatus').textContent.startsWith('Loaded '));
+    await page.keyboard.press('Control+p');
+    assert.equal(await page.locator('#permutationModal').isVisible(), false);
+    assert.equal(await button('permutation').evaluate(item => getComputedStyle(item).pointerEvents), 'none');
+    const bar = await page.locator('#titlebar').boundingBox();
+    assert.ok((await page.locator('#backupModal .close-backup, #backupModal .close').first().boundingBox()).y >= bar.height);
+    await closeModal('backupModal');
+    await page.keyboard.press('Control+p');
+    await page.locator('#permutationModal').waitFor();
+    await closeModal('permutationModal');
+
+    // Settings
+    await page.locator('label[for="Category_Rock"]').click();
+    await button('settings').click();
+    await page.locator('#transportCheck').uncheck();
+    await page.locator('#transportButtons').waitFor({ state: 'hidden' });
+    await page.locator('#toolbarCheck').check();
+    await config(saved => saved.showTransportButtons === false && saved.toolbarInWindow === true);
+    const binding = name => page.locator('#shortcutRows tr', { hasText: name }).locator('.binding');
+    await binding('Create permutation').click();
+    await page.keyboard.press('Control+d');
+    assert.match(await page.locator('#shortcutMessage').textContent(), /already used for: Download music/);
+    await page.keyboard.press('Alt+n');
+    assert.equal(await binding('Create permutation').textContent(), 'Alt+N');
+    await binding('Forward').click();
+    await page.keyboard.press('Escape'); // ends only the recording
+    assert.equal(await page.locator('#settings').isVisible(), true);
+    assert.equal(await binding('Forward').textContent(), '→');
+
+    // Slovenian
+    await page.locator('[data-language="sl"]').click();
+    assert.equal(await binding('Nova permutacija').textContent(), 'Alt+N');
+    await config(saved => saved.language === 'sl' && saved.shortcuts.permutation === 'Alt+KeyN');
+    await page.locator('#closeSettings').click();
+    assert.equal(await page.locator('#Category_Rock').isChecked(), true);
+    assert.equal(await page.locator('#stats').textContent(), 'Klasificirano: 2/3');
+    assert.equal(await page.locator('.category-title, #classificationsContent').first().textContent().then(text => /Izberi: Kategorija/.test(text)), true);
+
+    // The frame has all five buttons with text; the bar keeps the search and the settings
+    assert.equal(await page.locator('#toolbar button').count(), 5);
+    assert.equal(await button('download').isVisible(), false);
+    assert.equal(await button('search').getAttribute('title'), '(Ctrl+F) Iskanje pesmi');
+    await page.locator('#toolbar [data-action="permutation"]').click();
+    await page.locator('#permutationModal').waitFor();
+    assert.match(await page.locator('#permutationModal').textContent(), /Neklasificirano[\s\S]*Rock/);
+    await page.locator('#createPermutationSubmitBtn').click();
+    await page.waitForFunction(() => /^1\//.test(document.getElementById('songInfoLeft').textContent));
+    await page.keyboard.press('Alt+n');
+    await page.locator('#permutationModal').waitFor();
+    await closeModal('permutationModal');
+
+    // The search window has the same language and shortcuts, also when they change while it is open
+    await page.locator('label[for="Tier_Other"]').click(); // the shortcut works while a text field is used
+    const [search] = await Promise.all([electron.waitForEvent('window'), page.keyboard.press('Control+f')]);
+    search.on('pageerror', error => errors.push(error.message));
+    await search.locator('.song-row').first().waitFor();
+    assert.equal(await search.locator('#saveBtn').textContent(), 'Shrani');
+    assert.match(await search.locator('#songTableHead').textContent(), /Sličica.*Ime.*Kategorija.*Trajanje/);
+    const names = ['OK', 'Mono', 'Stereo/Mono', 'Album', 'Chrome', 'Firefox', '"Get cookies.txt LOCALLY"', '"Export AS TEXT"'];
+    for (const window of [page, search]) {
+        assert.deepEqual((await window.evaluate(() => [...i18n.missing])).filter(text => !names.includes(text)), [], 'every text has a translation');
+    }
+    await button('settings').click();
+    await page.locator('[data-language="en"]').click();
+    await search.waitForFunction(() => document.getElementById('saveBtn').textContent === 'Save');
+    assert.match(await search.locator('#songTableHead').textContent(), /Thumbnail.*Name.*Category/);
+    assert.equal(await search.locator('.song-row').count(), 3);
+    assert.deepEqual(errors, []);
+});
+
+test('Miniplayer, picture only, fitting the width and the look of the columns', { timeout: 58000 }, async t => {
+    const fixture = createFixture(t);
+    const electron = await launch(t, fixture);
+    const errors = [];
+    const page = await electron.firstWindow();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+    const bounds = () => electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+    const rect = selector => page.locator(selector).first().boundingBox();
+    const mode = async expected => {
+        await page.waitForFunction(value => (document.body.dataset.mode ?? 'normal') === value, expected);
+        await page.waitForTimeout(150); // the window follows
+    };
+    const right = box => box.x + box.width;
+
+    // One level: button above the thumbnails and player; one width: player and columns
+    const player = await rect('.player-group');
+    assert.equal(player.y, (await rect('#centerSongBtn')).y);
+    const columns = await page.locator('.classification-column').evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+    assert.equal(columns[0].left, player.x);
+    assert.equal(columns.at(-1).right, right(player));
+    assert.equal(await page.evaluate(() => innerHeight) - columns[0].bottom, 5);
+    assert.equal(await page.locator('#stats').isVisible(), false);
+
+    // Shift+M changes only the width
+    const start = await bounds();
+    await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 640));
+    await page.waitForFunction(() => innerWidth === 1100);
+    assert.equal(right(await rect('.player-group')), columns.at(-1).right);
+    await page.keyboard.press('Shift+M');
+    await page.waitForFunction(width => innerWidth === width, start.width);
+    assert.deepEqual(await bounds(), { ...start, height: 640 });
+
+    // The frame can be shown; the window follows when it was fitted
+    await page.locator('#settingsBtn').click();
+    await page.locator('#frameCheck').check();
+    await page.locator('#customCheck').check();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#stats').isVisible(), true);
+    assert.equal(await page.locator('.other-input:visible').count(), 4);
+    await page.waitForFunction(width => innerWidth === width + 12, start.width);
+    const frame = await rect('.classifications-section');
+    const framed = await rect('.classification-column');
+    assert.equal(frame.y + frame.height - framed.y - framed.height, framed.x - frame.x);
+    await page.locator('#settingsBtn').click();
+    await page.locator('#frameCheck').uncheck();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(width => innerWidth === width, start.width);
+
+    // M only outside text fields
+    await page.locator('#Tier_other_input').click();
+    await page.keyboard.type('Mm');
+    assert.equal(await page.locator('#Tier_other_input').inputValue(), 'Mm');
+    await page.evaluate(() => document.activeElement.blur());
+    await page.locator('#autoNextCheck').uncheck();
+    await page.locator('#createPermutationBtn').click();
+    await page.keyboard.press('m');
+    assert.equal(await page.evaluate(() => document.body.dataset.mode), undefined);
+    await page.locator('#createPermutationSubmitBtn').click();
+    await page.waitForFunction(() => document.getElementById('audioPlayer').currentTime > 0);
+    const paused = () => page.evaluate(() => document.getElementById('audioPlayer').paused);
+    await page.locator('#playPauseBtn').click();
+
+    const before = await bounds();
+    await page.keyboard.press('m');
+    await mode('mini');
+    const mini = await bounds();
+    const small = await rect('.player-group');
+    const picture = await rect('#miniPicture');
+    assert.deepEqual([small.width, small.height], [player.width, player.height]);
+    assert.deepEqual([picture.y, picture.height], [small.y, small.height]);
+    assert.deepEqual([mini.width, mini.height], [right(picture) + 5, small.height + 10]);
+    for (const hidden of ['#titlebar', '#centerSongBtn', '.classification-column']) assert.equal(await page.locator(hidden).first().isVisible(), false);
+    assert.equal(await page.locator('#pictureTimeline').isVisible(), false);
+
+    // A click plays, a double click leaves the playing alone and shows only the picture
+    await page.locator('#miniPicture').click();
+    await page.waitForFunction(() => !document.getElementById('audioPlayer').paused);
+    await page.waitForTimeout(600);
+    await page.locator('#miniPicture').click();
+    assert.equal(await paused(), true);
+    await page.waitForTimeout(600);
+    await page.locator('#miniPicture').dblclick();
+    await mode('picture');
+    assert.equal(await paused(), true);
+    const only = await bounds();
+    assert.equal(only.x + only.width, mini.x + mini.width);
+    assert.deepEqual(await rect('#miniPicture'), { x: 0, y: 0, width: only.width, height: only.height });
+    await page.mouse.move(-5, -5);
+    await page.locator('#pictureTimeline').waitFor({ state: 'hidden' });
+    await page.mouse.move(only.width / 2, only.height / 2);
+    await page.locator('#pictureTimeline').waitFor();
+    const line = await rect('#pictureTimeline');
+    assert.ok(only.height - line.y - line.height >= 8, 'the edge stays free for resizing');
+    await page.mouse.click(only.width / 2, line.y + line.height / 2);
+    await page.waitForFunction(() => Math.abs(document.getElementById('audioPlayer').currentTime - 3) < 0.3);
+    assert.equal(await paused(), true);
+
+    // Dragging moves the window without a click. The real mouse pointer is left alone.
+    const cursor = (x, y) => electron.evaluate(({ screen }, point) => { screen.getCursorScreenPoint = () => point; }, { x, y });
+    await cursor(500, 500);
+    await page.mouse.move(50, 50);
+    await page.mouse.down();
+    await page.waitForTimeout(60);
+    await cursor(440, 530);
+    await page.mouse.move(80, 90);
+    await page.waitForTimeout(100);
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    assert.deepEqual(await bounds(), { ...only, x: only.x - 60, y: only.y + 30 });
+    assert.equal(await paused(), true);
+    await cursor(900, 900);
+    await page.waitForTimeout(60);
+    assert.equal((await bounds()).x, only.x - 60);
+
+    await page.waitForTimeout(600);
+    await page.locator('#miniPicture').dblclick({ position: { x: 60, y: 60 } });
+    await mode('mini');
+    assert.deepEqual([(await bounds()).width, (await bounds()).height], [mini.width, mini.height]);
+    await page.keyboard.press('m');
+    await mode('normal');
+    assert.deepEqual(await bounds(), before);
+
+    // A dialog brings the whole window back
+    await page.keyboard.press('m');
+    await mode('mini');
+    await page.keyboard.press('Control+p');
+    await mode('normal');
+    assert.equal(await page.locator('#permutationModal').isVisible(), true);
+    assert.deepEqual(await bounds(), before);
+    assert.deepEqual(errors, []);
+});
+
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) }); };
+
+test('Look of the window, fitting the height and the settings behind them', { timeout: 58000 }, async t => {
+    const fixture = createFixture(t);
+    const electron = await launch(t, fixture);
+    const errors = [];
+    const page = await electron.firstWindow();
+    page.on('pageerror', error => errors.push(error.stack));
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+    const setting = name => page.locator(`[data-setting="${name}"]`);
+    const settings = async change => {
+        await page.locator('#settingsBtn').click();
+        await change();
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(150);
+    };
+    const color = (selector, property = 'backgroundColor') => page.locator(selector).first()
+        .evaluate((element, name) => getComputedStyle(element)[name], property);
+    const widths = () => page.locator('#classificationsContent .classification-column').evaluateAll(items => items.map(item => item.offsetWidth));
+    const slack = () => page.locator('#classificationsContent .column-content').evaluateAll(items => Math.min(...items.map(item => {
+        const last = [...item.children].findLast(child => child.offsetParent);
+        return item.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - 5;
+    })));
+
+    // Ctrl+Shift+M: the lower edge follows the longest column, down and up
+    for (const height of [900, 420]) {
+        const before = await electron.evaluate(({ BrowserWindow }, value) => {
+            const [window] = BrowserWindow.getAllWindows();
+            window.setBounds({ y: 0, height: value });
+            return window.getBounds();
+        }, height);
+        await page.waitForTimeout(150);
+        await page.keyboard.press('Control+Shift+M');
+        await page.waitForTimeout(200);
+        assert.ok(Math.abs(await slack()) <= 1, `slack ${await slack()}`);
+        const after = await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+        assert.deepEqual({ ...after, height: 0 }, { ...before, height: 0 });
+    }
+    await shot(page, 'main');
+
+    assert.equal(await color('.column-content'), 'rgb(26, 26, 26)');
+    assert.deepEqual(new Set(await widths()), new Set([180]));
+    assert.equal(await color('#downloadMusicBtn'), 'rgba(0, 0, 0, 0)');
+    await settings(async () => {
+        await setting('darkColumns').uncheck();
+        await setting('fitColumnWidths').check();
+        await setting('blueTitleButtons').check();
+        await setting('miniPictureShape').selectOption('square');
+        await shot(page, 'settings');
+    });
+    assert.equal(await color('.column-content'), 'rgba(0, 0, 0, 0)');
+    assert.equal(await color('.classification-column'), 'rgb(51, 51, 51)');
+    assert.equal(await color('#downloadMusicBtn'), 'rgb(0, 123, 255)');
+    const fitted = await widths();
+    assert.ok(new Set(fitted).size > 1 && fitted.every(width => width <= 260), String(fitted));
+    await shot(page, 'fitted');
+    const [ends, player] = await page.evaluate(() => ['.classification-column:last-child', '.player-group'].map(name => document.querySelector(name).getBoundingClientRect().right));
+    assert.ok(Math.abs(ends - player) <= 1, `${ends} ${player} ${fitted} ${await page.evaluate(() => [innerWidth, document.body.style.cssText])}`);
+
+    // The text stays readable on light colours; the search window has the same ones
+    await settings(async () => {
+        await setting('windowShade').fill('0.9');
+        await setting('boxShade').fill('1');
+    });
+    assert.equal(await color('body'), 'rgb(230, 230, 230)');
+    assert.equal(await color('.player-group', 'color'), 'rgb(26, 26, 26)');
+    await shot(page, 'light');
+    const [search] = await Promise.all([electron.waitForEvent('window'), page.keyboard.press('Control+f')]);
+    await search.locator('.song-row').first().waitFor();
+    assert.equal(await search.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(230, 230, 230)');
+    const accents = [];
+    for (const window of [page, search]) accents.push(await window.evaluate(() => getComputedStyle(document.getElementById('timeline')).accentColor));
+    assert.equal(accents[0], accents[1]);
+    await shot(search, 'search');
+    await search.close();
+    await settings(async () => {
+        await setting('windowShade').fill('0.1');
+        await setting('boxShade').fill('0.2');
+    });
+    const saved = JSON.parse(fs.readFileSync(path.join(fixture.app, 'Config.json'), 'utf8'));
+    assert.deepEqual([saved.windowShade, saved.boxShade, saved.darkColumns, saved.miniPictureShape], [0.1, 0.2, false, 'square']);
+
+    // Miniplayer without a frame and with a square picture
+    await page.keyboard.press('m');
+    await page.waitForFunction(() => document.body.dataset.mode === 'mini');
+    await page.waitForTimeout(150);
+    const picture = await page.locator('#miniPicture').boundingBox();
+    assert.equal(picture.width, picture.height);
+    assert.equal(await color('.player-group'), 'rgba(0, 0, 0, 0)');
+    await shot(page, 'mini');
+    await page.locator('#miniPicture').dblclick();
+    await page.waitForFunction(() => document.body.dataset.mode === 'picture' && innerWidth === innerHeight);
+    await page.mouse.move(100, 100);
+    await shot(page, 'picture');
+    await page.keyboard.press('m');
+    await page.waitForFunction(() => document.body.dataset.mode === 'normal');
+
+    await page.keyboard.press('Control+d');
+    await page.locator('#backupModal').waitFor();
+    const header = await page.locator('#backupModal .modal-header').boundingBox();
+    const unavailable = await page.locator('#manageUnavailableBtn').boundingBox();
+    assert.ok(unavailable.x + unavailable.width <= await page.evaluate(() => innerWidth));
+    assert.ok(unavailable.y >= header.y && unavailable.y + unavailable.height <= header.y + header.height);
+    await shot(page, 'download');
+    assert.deepEqual(errors, []);
+});
+
+test('Permutations: everything chosen by default, scripts from an AI and the import menu', { timeout: 58000, skip: process.platform !== 'win32' }, async t => {
+    const fixture = createFixture(t);
+    // Stands in for Claude Code: signed in, and answers with the file beside it
+    fixture.programs = path.join(fixture.root, 'programs');
+    fs.mkdirSync(fixture.programs);
+    fs.writeFileSync(path.join(fixture.programs, 'claude.cmd'), `@"${process.execPath}" "%~dp0claude.js" %*\r\n`);
+    fs.writeFileSync(path.join(fixture.programs, 'claude.js'), `const fs = require('fs');
+        if (process.argv[2] === 'auth') process.exit(0);
+        fs.writeFileSync(__dirname + '/arguments.json', JSON.stringify(process.argv.slice(2)));
+        fs.writeFileSync(__dirname + '/request.txt', fs.readFileSync(0));
+        process.stdout.write(fs.readFileSync(__dirname + '/answer.json'));`);
+    const answer = script => fs.writeFileSync(path.join(fixture.programs, 'answer.json'),
+        JSON.stringify({ is_error: false, result: `Here it is:\n\`\`\`javascript\n${script}\n\`\`\`` }));
+    const folder = path.join(fixture.app, 'Saved Permutation Configs');
+    const elsewhere = path.join(fixture.root, 'elsewhere');
+    for (const dir of [folder, elsewhere]) fs.mkdirSync(dir);
+    const config = tier => JSON.stringify({ criteria: { Tier: [tier] }, selectedPlaylists: [], selectedSongs: [], minDuration: '', maxDuration: '' });
+    fs.writeFileSync(path.join(folder, 'Only S.json'), config('S'));
+    for (const name of ['First', 'Second', 'Third', 'Fourth']) fs.writeFileSync(path.join(elsewhere, `${name}.json`), config('A'));
+    fs.writeFileSync(path.join(elsewhere, 'package.json'), '{"name":"something else"}');
+
+    const electron = await launch(t, fixture);
+    const errors = [];
+    const page = await electron.firstWindow();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.waitForFunction(() => document.getElementById('stats').textContent.includes('/3'));
+    await page.locator('#startupScanModal').waitFor({ state: 'hidden' });
+    await page.locator('#autoNextCheck').uncheck();
+    const open = async () => { await page.keyboard.press('Control+p'); await page.locator('#permutationModal').waitFor(); };
+    const create = async count => {
+        await page.locator('#createPermutationSubmitBtn').click();
+        await page.waitForFunction(total => document.getElementById('songInfoLeft').textContent.includes(`/${total} `), count);
+    };
+    const change = async action => { // in the settings, which open only when no other window is
+        await page.locator('#permutationModal .close').click();
+        await page.locator('#settingsBtn').click();
+        await action();
+        await page.keyboard.press('Escape');
+        await open();
+    };
+    const checked = list => page.locator(`#${list} input`).evaluateAll(boxes => boxes.map(box => box.checked));
+    const status = text => page.waitForFunction(value => document.getElementById('smartStatus').textContent.includes(value), text);
+
+    // Playlists and songs: all are checked at first
+    await open();
+    assert.deepEqual(await page.locator('#selectedPlaylistsCount, #selectedSongsCount').allTextContents(), ['All selected', 'All selected']);
+    await shot(page, 'permutation');
+    const height = value => electron.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(810, size), value);
+    await height(480); // the columns shrink and scroll, everything else stays visible
+    await page.waitForFunction(() => innerHeight === 480);
+    await shot(page, 'low');
+    const [content, column, below, footer] = await page.evaluate(() => {
+        const list = document.querySelector('#permutationContent .column-content');
+        return [list.scrollHeight - list.clientHeight, list.parentElement.getBoundingClientRect().bottom,
+            document.getElementById('openPlaylistSelectorBtn').getBoundingClientRect().top, document.querySelector('#permutationModal .modal-footer').getBoundingClientRect().bottom];
+    });
+    assert.ok(content > 20 && column <= below && footer <= 480, `${content} ${column} ${below} ${footer}`);
+    await height(800);
+    await page.locator('#openPlaylistSelectorBtn').click();
+    assert.deepEqual(await checked('playlistList'), [true, true, true]);
+    assert.equal(await page.locator('#selectAllPlaylists').isChecked(), true);
+    await page.locator('#selectAllPlaylists').uncheck();
+    assert.deepEqual(await checked('playlistList'), [false, false, false]);
+    assert.equal(await page.locator('#selectedPlaylistsCount').textContent(), 'None selected');
+    await page.locator('#playlistList .playlist-item', { hasText: 'Poletje' }).click();
+    await page.locator('#confirmPlaylistsBtn').click();
+    assert.equal(await page.locator('#selectedPlaylistsCount').textContent(), '1 playlists selected');
+    await create(1);
+    await open();
+    await page.locator('#openPlaylistSelectorBtn').click();
+    await page.locator('#selectAllPlaylists').check();
+    await page.locator('#confirmPlaylistsBtn').click();
+    assert.equal(await page.locator('#selectedPlaylistsCount').textContent(), 'All selected');
+    await page.locator('#openSongSelectorBtn').click();
+    assert.deepEqual(await checked('songList'), [true, true, true]);
+    await page.locator('#songList .playlist-item').first().click();
+    await page.locator('#confirmSongsBtn').click();
+    assert.equal(await page.locator('#selectedSongsCount').textContent(), '2 songs selected');
+    await create(2);
+
+    // The AI writes the script; the manual choices do not count meanwhile
+    await open();
+    await page.locator('#smartCheck').check();
+    assert.equal(await page.locator('#manualFilters').evaluate(element => element.inert), true);
+    await page.locator('#createPermutationSubmitBtn').click();
+    assert.match(await page.locator('#appMessageDialogText').textContent(), /First let the AI write/);
+    await page.locator('#appMessageDialogConfirm').click();
+    const wish = page.locator('#smartWish');
+    const low = (await wish.boundingBox()).height;
+    await wish.fill('Tier S ali karkoli s playliste Poletje\nšč\nna tri vrstice');
+    assert.ok((await wish.boundingBox()).height > low + 15);
+    answer('function select(songs) {\n    return songs.filter(song => song.Tier === "S" || song.Playlists.includes("Poletje"));\n}');
+    await page.locator('#askAIBtn').click();
+    await status('Claude Code (haiku): 2 of 3 songs match.');
+    await shot(page, 'smart');
+    const request = fs.readFileSync(path.join(fixture.programs, 'request.txt'), 'utf8');
+    for (const part of ['šč', 'Poletje" (1)', 'Happyness', 'values: ', 'Original_Date']) assert.ok(request.includes(part), part);
+    assert.doesNotMatch(request, /Žalostna pesem/);
+    const given = JSON.parse(fs.readFileSync(path.join(fixture.programs, 'arguments.json'), 'utf8'));
+    assert.equal(given[given.indexOf('--tools') + 1], '');
+    await create(2);
+
+    // Scripts cannot reach the program, files or the network, and cannot hang it
+    const run = (script, timeout) => page.evaluate(([code, limit]) => runSongScript(code, [{ ID: 'x' }], limit).then(ids => ids, error => error.message), [script, timeout]);
+    assert.deepEqual(await run('const select = songs => songs;'), ['x']);
+    assert.deepEqual(await run('function select() { return [typeof electronAPI, typeof require, typeof document, typeof parent]; }'), Array(4).fill('undefined'));
+    assert.match(await run('function select() { const r = new XMLHttpRequest(); r.open("GET", "http://127.0.0.1:9/", false); r.send(); return []; }'), /Failed to|NetworkError|Refused/i);
+    assert.match(await run('function select() { while (true); }', 700), /did not finish/);
+    assert.match(await run('function select( {'), /Unexpected token/);
+    assert.match(await run('function select() { return 5; }'), /did not return an array/);
+    assert.equal(await page.locator('iframe').count(), 0);
+
+    // An earlier script is marked; a pasted answer loses its frame
+    await open();
+    await wish.fill('something else');
+    await status('earlier description');
+    await page.locator('#smartScript').fill('```js\nfunction select(songs) { return songs.slice(0, 1); }\n```');
+    assert.equal(await page.locator('#smartScript').inputValue(), 'function select(songs) { return songs.slice(0, 1); }');
+    await page.locator('#smartScript').blur();
+    await status('1 of 3 songs match.');
+
+    // The copied prompt names the table or contains it. The system clipboard stays untouched.
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; } } }); });
+    await page.locator('#copyRequestBtn').click();
+    await status('Copied');
+    const table = path.join(folder, 'AI', 'songs.csv');
+    const copied = await page.evaluate(() => window.copied);
+    assert.ok(copied.includes(table) && copied.includes('something else'));
+    assert.match(fs.readFileSync(table, 'utf8'), /BBBBBBBBBBB.*Poletje|Poletje.*BBBBBBBBBBB/);
+    await change(() => page.locator('[data-setting="tableInPrompt"]').check());
+    await page.locator('#copyRequestBtn').click();
+    await page.waitForFunction(() => window.copied.includes('Žalostna pesem'));
+
+    // Saved together with the manual choices
+    await electron.evaluate(({ dialog }, file) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: file }); }, path.join(folder, 'Smart.json'));
+    await page.locator('#exportConfigBtn').click();
+    for (let i = 0; i < 40 && !fs.existsSync(path.join(folder, 'Smart.json')); i++) await page.waitForTimeout(50);
+    await page.waitForTimeout(100);
+    const file = JSON.parse(fs.readFileSync(path.join(folder, 'Smart.json'), 'utf8'));
+    assert.deepEqual(Object.keys(file).slice(-3), ['smartPermutation', 'prompt', 'script']);
+    assert.equal(file.selectedSongs.length, 2);
+
+    // The menu lists the folder; an old file switches the script off again
+    const menu = async () => { await page.locator('#importConfigBtn').click(); await page.locator('#configMenu').waitFor(); };
+    await menu();
+    assert.deepEqual(await page.locator('#configMenu button').allTextContents(), ['Only S', 'Smart', 'Choose another file...']);
+    await shot(page, 'menu');
+    await page.locator('#importConfigBtn').click();
+    await page.locator('#configMenu').waitFor({ state: 'hidden' });
+    await menu();
+    await page.locator('#configMenu button', { hasText: 'Only S' }).click();
+    await page.locator('#smartPanel').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#selectedSongsCount').textContent(), 'All selected');
+    await menu();
+    await page.locator('#configMenu button', { hasText: 'Smart' }).click();
+    await page.locator('#smartPanel').waitFor();
+    assert.equal(await wish.inputValue(), 'something else');
+
+    // A file from elsewhere: loaded, and offered for copying with the ones beside it
+    const pick = name => electron.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, path.join(elsewhere, name));
+    await pick('First.json');
+    await menu();
+    await page.locator('#configMenu button', { hasText: 'another' }).click();
+    const rows = page.locator('#copyConfigsList .playlist-item');
+    await rows.first().waitFor();
+    assert.deepEqual(await rows.allTextContents(), ['First', 'Fourth', 'Second', 'Third']);
+    assert.deepEqual(await checked('copyConfigsList'), [true, false, false, false]);
+    await rows.nth(1).click();
+    await rows.nth(3).click({ modifiers: ['Shift'] });
+    assert.equal(await page.locator('#copyConfigsAll').isChecked(), true);
+    await rows.nth(2).click();
+    assert.equal(await page.locator('#copyConfigsAll').isChecked(), false);
+    await shot(page, 'copy');
+    await page.locator('#copyConfigs button', { hasText: /^Copy$/ }).click();
+    for (let i = 0; ; i++) {
+        const { lastPermutationFile } = JSON.parse(fs.readFileSync(path.join(fixture.app, 'Config.json'), 'utf8') || '{}');
+        if (path.resolve(lastPermutationFile ?? '') === path.join(folder, 'First.json')) break;
+        assert.ok(i < 60, `still ${lastPermutationFile}`);
+        await page.waitForTimeout(50);
+    }
+    for (let i = 0; i < 40 && !fs.existsSync(path.join(folder, 'Third.json')); i++) await page.waitForTimeout(50);
+    assert.deepEqual(fs.readdirSync(folder).filter(name => name.endsWith('.json')).sort(), ['First.json', 'Fourth.json', 'Only S.json', 'Smart.json', 'Third.json']);
+    await create(1); // tier A
+
+    await open();
+    await change(() => page.locator('[data-language="sl"]').click());
+    await page.locator('#smartCheck').check();
+    await menu();
+    assert.deepEqual((await page.evaluate(() => [...i18n.missing])).filter(text => !['OK', 'Mono', 'Album', 'Chrome', 'Firefox', '"Get cookies.txt LOCALLY"', '"Export AS TEXT"'].includes(text)), []);
+    await shot(page, 'slovenian');
     assert.deepEqual(errors, []);
 });

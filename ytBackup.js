@@ -664,12 +664,12 @@ class YTBackup {
                 .filter(vid => !this.ignoredVideos.has(vid));
 
             if (displayVideos.length === 0) {
-                container.innerHTML = '<div class="no-unavailable">No unavailable videos tracking.</div>';
+                container.innerHTML = `<div class="no-unavailable">${t('No unavailable videos tracking.')}</div>`;
                 return;
             }
 
             // Show loading state immediately because file scan might take time
-            container.innerHTML = '<div class="loading-state" style="padding:20px; text-align:center; color:#888;">Checking file status...</div>';
+            container.innerHTML = `<div class="loading-state" style="padding:20px; text-align:center; color:#888;">${t('Checking file status...')}</div>`;
 
             // Get sort mode
             const sortSelect = document.getElementById('unavailableSortSelect');
@@ -746,13 +746,13 @@ class YTBackup {
                     </div>
                     <div class="unavail-info" style="display: flex; flex-direction: column; justify-content: center; flex: 1;">
                         <div style="font-weight: bold; color: #e0e0e0; font-size: 11px;">
-                            <span class="${dotClass}" title="Status: ${status}"></span> ${vid}
+                            <span class="${dotClass}" title="${t(`Status: ${status}`)}"></span> ${vid}
                         </div> 
                     </div>
                     <div class="unavailable-actions" style="display: flex; gap: 5px;">
-                        <button class="yt-btn small-btn" data-vid="${vid}" title="Open on YouTube">YT</button>
-                        <button class="yt-pl-btn small-btn" data-vid="${vid}" title="Open in containing playlists">YT Pl</button>
-                        <button class="wbm-btn small-btn" data-vid="${vid}" title="Open in Wayback Machine">WBM</button>
+                        <button class="yt-btn small-btn" data-vid="${vid}" title="${t('Open on YouTube')}">YT</button>
+                        <button class="yt-pl-btn small-btn" data-vid="${vid}" title="${t('Open in containing playlists')}">YT Pl</button>
+                        <button class="wbm-btn small-btn" data-vid="${vid}" title="${t('Open in Wayback Machine')}">WBM</button>
                     </div>
                 </div>`;
             }).join('');
@@ -813,7 +813,7 @@ class YTBackup {
                     window.electronAPI.openExternal(`https://www.youtube.com/watch?v=${btn.dataset.vid}`);
                 };
             });
-            container.querySelectorAll('.open-p-btn').forEach(btn => {
+            container.querySelectorAll('.yt-pl-btn').forEach(btn => {
                 btn.onclick = (e) => {
                     e.stopPropagation();
                     this.findAndOpenInPlaylists(btn.dataset.vid);
@@ -827,7 +827,7 @@ class YTBackup {
             });
         } catch (e) {
             console.error('[YTBackup] Render error:', e);
-            container.innerHTML = `<div class="error">Render Error: ${e.message}</div>`;
+            container.innerHTML = `<div class="error">${t(`Render Error: ${e.message}`)}</div>`;
         }
     }
 
@@ -1010,7 +1010,7 @@ class YTBackup {
                 const existing = existingInfo[vid];
                 const repairingThumbnail = isRetry && existing?.has_audio && !existing.has_thumbnail && existing.audio_base_filename;
                 let result = repairingThumbnail ? { audio: true, baseFilename: existing.audio_base_filename } : null;
-                if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, 'Fetching info...');
+                if (this.onProgressBar) this.onProgressBar(completed, failed, toDownload.length, t('Fetching info...'));
 
                 // Retry only this batch's failures, with up to three extra attempts.
                 for (let attempt = 0; attempt <= 3 && !this.stopRequested; attempt++) {
@@ -1122,10 +1122,10 @@ class YTBackup {
         try {
             let displayVideos = Array.from(this.manuallyDeleted);
             if (displayVideos.length === 0) {
-                container.innerHTML = '<div class="no-unavailable">No manually deleted videos tracking.</div>';
+                container.innerHTML = `<div class="no-unavailable">${t('No manually deleted videos tracking.')}</div>`;
                 return;
             }
-            container.innerHTML = '<div class="loading-state" style="padding:20px; text-align:center; color:#888;">Checking file status...</div>';
+            container.innerHTML = `<div class="loading-state" style="padding:20px; text-align:center; color:#888;">${t('Checking file status...')}</div>`;
             const sortSelect = document.getElementById('deletedSortSelect');
             const sortBy = sortSelect ? sortSelect.value : 'newest';
             const videoStatus = {};
@@ -1161,12 +1161,12 @@ class YTBackup {
                     <input type="checkbox" id="deleted_${vid}" data-video-id="${vid}" style="margin-right: 8px;">
                     <div class="unavail-thumb"><img src="https://img.youtube.com/vi/${vid}/default.jpg" onerror="this.src='placeholder.png'"></div>
                     <div class="unavail-info" style="display: flex; flex-direction: column; justify-content: center; flex: 1;">
-                        <div style="font-weight: bold; color: #e0e0e0; font-size: 11px;"><span class="${dotClass}" title="Status: ${status}"></span> ${vid}</div>
+                        <div style="font-weight: bold; color: #e0e0e0; font-size: 11px;"><span class="${dotClass}" title="${t(`Status: ${status}`)}"></span> ${vid}</div>
                     </div>
                     <div class="deleted-actions" style="display: flex; gap: 5px;">
-                        <button class="yt-btn small-btn" data-vid="${vid}" title="Open on YouTube">YT</button>
-                        <button class="yt-pl-btn small-btn" data-vid="${vid}" title="Open in containing playlists">YT Pl</button>
-                        <button class="wbm-btn small-btn" data-vid="${vid}" title="Open in Wayback Machine">WBM</button>
+                        <button class="yt-btn small-btn" data-vid="${vid}" title="${t('Open on YouTube')}">YT</button>
+                        <button class="yt-pl-btn small-btn" data-vid="${vid}" title="${t('Open in containing playlists')}">YT Pl</button>
+                        <button class="wbm-btn small-btn" data-vid="${vid}" title="${t('Open in Wayback Machine')}">WBM</button>
                     </div>
                 </div>`;
             }).join('');
@@ -1211,7 +1211,7 @@ class YTBackup {
             container.querySelectorAll('.yt-btn').forEach(btn => btn.onclick = (e) => { e.stopPropagation(); window.electronAPI.openExternal(`https://www.youtube.com/watch?v=${btn.dataset.vid}`); });
             container.querySelectorAll('.yt-pl-btn').forEach(btn => btn.onclick = (e) => { e.stopPropagation(); this.findAndOpenInPlaylists(btn.dataset.vid); });
             container.querySelectorAll('.wbm-btn').forEach(btn => btn.onclick = (e) => { e.stopPropagation(); window.electronAPI.openExternal(`https://web.archive.org/web/https://www.youtube.com/watch?v=${btn.dataset.vid}`); });
-        } catch (e) { console.error('[YTBackup] Render error:', e); container.innerHTML = `<div class="error">Render Error: ${e.message}</div>`; }
+        } catch (e) { console.error('[YTBackup] Render error:', e); container.innerHTML = `<div class="error">${t(`Render Error: ${e.message}`)}</div>`; }
     }
 
     syncDeletedMaster() {
@@ -1226,7 +1226,7 @@ class YTBackup {
         console.log('[YTBackup]', message);
         if (this.onProgress) {
             let status = "Working...";
-            let itemName = message;
+            let itemName = t(message);
             if (message.startsWith("Downloading:")) {
                 status = "Downloading";
                 itemName = message.replace("Downloading:", "").trim();

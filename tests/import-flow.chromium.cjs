@@ -20,7 +20,7 @@ test('Public-only import asks before any request; Replace needs no duplicate con
     };
     for (const [name, content] of Object.entries(oldFiles)) await fs.writeFile(path.join(playlistDir, name), content);
 
-    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1200, height: 800 } });
     const errors = [];
     let replacements = 0;
     page.setDefaultTimeout(7500);
@@ -44,6 +44,8 @@ test('Public-only import asks before any request; Replace needs no duplicate con
             loadConfig: async () => ({ musicDirectory: fixture + '/Audio', songDurations: { 'Existing.mp3': 1 }, songPeaks: { 'Existing.mp3': .4 } }),
             getAppPath: async () => fixture,
             onSearchRequest() {},
+            fitWindowWidth: async () => {},
+            setTitleBarColors() {},
             notifySearch() {},
             readFile: file => window.fixtureRead(file),
             readDir: dir => dir.endsWith('/Audio') ? Promise.resolve(['Existing.mp3']) : window.fixtureList(dir),

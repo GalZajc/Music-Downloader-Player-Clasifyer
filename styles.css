@@ -8,14 +8,23 @@ html {
     height: 100%;
 }
 
+/* Colours. The first four follow the two shades in the settings (applyShades in songUtils.js). */
+:root {
+    --window: #1a1a1a;
+    --on-window: #e0e0e0;       /* text on the window */
+    --box: #333;
+    --on-box: #e0e0e0;
+    --line: color-mix(in srgb, var(--on-box) 11%, var(--box));
+    --blue: #1e90ff;            /* timelines and the icons in the title bar */
+    --column-width: 180px;      /* of a classification column ... */
+    --column-max-width: 260px;  /* ... or at most, when it follows its content */
+}
+
 body {
     font-family: Arial, sans-serif;
     font-size: 11px;
-    padding: 0 0 5px 5px;
-    /* Removed top padding to let sidebar touch top edge */
-    /* Removed right padding to allow sidebar to touch window edge */
-    background-color: #1a1a1a;
-    color: #e0e0e0;
+    background-color: var(--window);
+    color: var(--on-window);
     height: 100vh;
     overflow: hidden;
     /* Prevent outer scrollbars */
@@ -25,24 +34,15 @@ body {
 
 .app-layout {
     display: flex;
-    width: 100%;
-    height: 100vh;
+    height: calc(100% - var(--bar));
     overflow: hidden;
     gap: 5px;
-    /* Added gap */
 }
 
 .main-container {
-    margin-top: 5px;
-    /* Maintain 5px gap from top for main area */
     flex: 1;
-    margin: 0;
-    background-color: #2a2a2a;
-    padding: 5px;
-    /* Reduced to 5px */
-    border: 1px solid #444;
-    border-radius: 0 !important;
-    height: 100%;
+    min-width: 0;
+    padding: 0 0 5px 5px; /* the top edge is level with the button above the thumbnails */
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -53,9 +53,10 @@ body {
     /* Use container gap instead to avoid doubling */
     padding: 5px;
     /* Reduced to 5px */
-    border: 1px solid #444;
+    border: 1px solid var(--line);
     border-radius: 3px;
-    background-color: #333;
+    background-color: var(--box);
+    color: var(--on-box);
 }
 
 .section-title {
@@ -65,7 +66,6 @@ body {
     padding: 3px;
     background-color: #3a3a3a;
     border-radius: 2px;
-    color: #f0f0f0;
 }
 
 /* Directory Section */
@@ -137,33 +137,17 @@ body {
 
 .timeline-container span {
     font-size: 10px;
-    min-width: 35px;
-    text-align: center;
-    color: #b0b0b0;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.8;
 }
 
+/* The same in the search window */
 #timeline {
     flex: 1;
     height: 4px;
     cursor: pointer;
-    background: #444;
-}
-
-#timeline::-webkit-slider-thumb {
-    width: 12px;
-    height: 12px;
-    cursor: pointer;
-    background: #5a9fd4;
-    border-radius: 50%;
-}
-
-#timeline::-moz-range-thumb {
-    width: 12px;
-    height: 12px;
-    cursor: pointer;
-    background: #5a9fd4;
-    border-radius: 50%;
-    border: none;
+    accent-color: var(--blue);
+    color-scheme: dark;
 }
 
 /* Control Section */
@@ -208,7 +192,6 @@ button:active {
     gap: 4px;
     margin-left: 10px;
     font-size: 11px;
-    color: #e0e0e0;
 }
 
 .checkbox-label input[type="checkbox"] {
@@ -218,7 +201,7 @@ button:active {
 /* Classifications Section */
 .classifications-section {
     flex: 1;
-    min-height: 250px;
+    min-height: 100px;
     display: flex;
     flex-direction: column;
 }
@@ -237,7 +220,6 @@ button:active {
     overflow-x: auto;
     overflow-y: hidden;
     height: 100%;
-    padding-bottom: 5px;
 }
 
 .horizontal-scroll::-webkit-scrollbar {
@@ -277,13 +259,13 @@ button:active {
 }
 
 .classification-column {
-    width: 180px;
-    /* Fixed width */
+    width: var(--column-width);
     flex-shrink: 0;
     /* Don't shrink */
-    border: 1px solid #444;
+    border: 1px solid var(--line);
     border-radius: 3px;
-    background-color: #2a2a2a;
+    background-color: var(--box);
+    color: var(--on-box);
     display: flex;
     flex-direction: column;
     max-height: 100%;
@@ -294,18 +276,33 @@ button:active {
     font-weight: bold;
     font-size: 11px;
     padding: 5px;
-    background-color: #3a3a3a;
-    border-bottom: 1px solid #444;
-    text-align: center;
-    color: #f0f0f0;
+    border-bottom: 1px solid var(--line);
 }
 
 .column-content {
     flex: 1;
     overflow-y: auto;
     padding: 5px;
-    background-color: #1a1a1a;
-    /* Darker background for contrast */
+}
+
+.dark-columns .column-content {
+    background-color: var(--window);
+    color: var(--on-window);
+}
+
+.fit-columns .classification-column {
+    width: max-content;
+    max-width: var(--column-max-width);
+}
+
+.fit-columns .column-content {
+    scrollbar-gutter: stable;
+}
+
+/* The custom field takes the width of the values, it does not set it */
+.fit-columns .other-input {
+    width: 0;
+    min-width: 100%;
 }
 
 .column-content::-webkit-scrollbar {
@@ -313,7 +310,7 @@ button:active {
 }
 
 .column-content::-webkit-scrollbar-track {
-    background: #1a1a1a;
+    background: transparent;
 }
 
 .column-content::-webkit-scrollbar-thumb {
@@ -328,7 +325,6 @@ button:active {
     align-items: center;
     padding: 2px 5px;
     font-size: 11px;
-    color: #e0e0e0;
 }
 
 .radio-item input,
@@ -341,7 +337,6 @@ button:active {
 .checkbox-item label {
     cursor: pointer;
     flex: 1;
-    color: #e0e0e0;
     white-space: pre-wrap;
     /* Preserve leading/trailing spaces */
 }
@@ -359,7 +354,7 @@ button:active {
 
 .separator {
     height: 1px;
-    background-color: #444;
+    background-color: var(--line);
     margin: 5px 0;
 }
 
@@ -377,7 +372,6 @@ button:active {
 #stats {
     flex: 1;
     font-size: 11px;
-    color: #b0b0b0;
 }
 
 /* Shortcuts Info */
@@ -395,10 +389,11 @@ button:active {
     position: fixed;
     z-index: 1000;
     left: 0;
-    top: 0;
+    top: var(--bar); /* the title bar would take the clicks */
     width: 100%;
-    height: 100%;
+    height: calc(100% - var(--bar));
     background-color: rgba(0, 0, 0, 0.8);
+    color: #e0e0e0;
 }
 
 .modal-content {
@@ -419,7 +414,8 @@ button:active {
 
 /* Specific width for Backup Modal (Download Music) - "In between" size */
 #backupModal .modal-content {
-    width: 750px;
+    width: min(750px, 100vw);
+    min-width: 0;
 }
 
 .modal-header {
@@ -467,6 +463,21 @@ button:active {
     color: #999;
 }
 
+/* Beside the title of a window */
+.modal-header .modal-subtitle {
+    flex: 1;
+    margin: 0 10px;
+}
+
+.header-buttons {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 5px;
+    margin: 0 8px;
+}
+
 .filter-options {
     flex: 1;
     overflow: hidden;
@@ -490,10 +501,6 @@ button:active {
 
 /* Responsive adjustments */
 @media (max-width: 768px) {
-    .main-container {
-        padding: 5px;
-    }
-
     .dir-section {
         flex-wrap: wrap;
     }
@@ -639,7 +646,11 @@ button:active {
 }
 
 /* Header Section */
-.header-section {
+.header-section[hidden] {
+    display: none;
+}
+
+.header-section:not([hidden]) {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -741,28 +752,27 @@ button:active {
 
 .section-header small {
     font-weight: normal;
-    color: #888;
+    opacity: 0.6;
     margin-left: 5px;
 }
 
 .header-stats {
     font-size: 12px;
-    color: #aaa;
+    opacity: 0.8;
 }
 
 /* Thumbnail Sidebar */
 .sidebar-wrapper {
     display: flex;
     flex-direction: column;
-    background-color: #1a1a1a;
-    border-left: 1px solid #444;
+    border-left: 1px solid color-mix(in srgb, var(--on-window) 18%, var(--window));
     position: relative;
     width: 65px;
 }
 
 #centerSongBtn {
-    background-color: #333;
-    border: 1px solid #444;
+    background-color: var(--box);
+    border: 1px solid var(--line);
     /* Restored top border for rounding */
     color: #00aaff;
     cursor: pointer;
@@ -778,8 +788,8 @@ button:active {
 }
 
 #centerSongBtn:hover {
-    background-color: #444;
-    color: #ffffff;
+    background-color: var(--line);
+    color: var(--on-box);
 }
 
 .thumbnail-sidebar {
@@ -958,30 +968,20 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
     gap: 5px;
 }
 
-.thumbnail-item::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    right: 70px;
-    top: 50%;
-    transform: translateY(-50%);
+#sidebarTooltip {
+    position: fixed;
+    z-index: 1000;
+    max-width: 320px;
+    padding: 5px 10px;
+    border: 1px solid #444;
+    border-radius: 4px;
     background-color: rgba(0, 0, 0, 0.9);
     color: #fff;
-    padding: 5px 10px;
-    border-radius: 4px;
     font-size: 10px;
-    white-space: pre;
-    visibility: hidden;
-    opacity: 0;
-    transition: opacity 0.2s;
-    z-index: 1000;
-    pointer-events: none;
     line-height: 1.4;
-    border: 1px solid #444;
-}
-
-.thumbnail-item:hover::after {
-    visibility: visible;
-    opacity: 1;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    pointer-events: none;
 }
 
 /* Playlist Modal */
@@ -1077,10 +1077,6 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 }
 
 .playlist-trigger-section {
-    margin: 0;
-    padding: 5px;
-    background-color: #333;
-    border-radius: 4px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -1092,11 +1088,6 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 }
 
 .duration-filter-section {
-    margin: 0;
-    /* Remove top margin, container gap handles it */
-    padding: 5px;
-    background-color: #333;
-    border-radius: 4px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -1104,7 +1095,8 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 
 .duration-filter-section input {
     width: 60px;
-    padding: 5px;
+    height: 20px;
+    padding: 0 5px;
     background-color: #444;
     border: 1px solid #555;
     color: white;
@@ -1720,8 +1712,8 @@ input[type="number"].dark-input::-webkit-inner-spin-button {
 #songModal .modal-content.playlist-modal-content,
 #unavailableModal .modal-content.playlist-modal-content,
 #manuallyDeletedModal .modal-content.playlist-modal-content {
-    height: 98vh;
-    max-height: 98vh;
+    height: calc(98vh - var(--bar));
+    max-height: calc(98vh - var(--bar));
     margin: 1vh auto;
 }
 
@@ -1877,11 +1869,7 @@ button {
 .danger-btn,
 .unavailable-btn,
 .deleted-btn,
-#browseBtn,
-#importCSVBtn,
-#exportCSVBtn,
-#downloadMusicBtn,
-#createPermutationBtn {
+#toolbar button {
     height: 32px;
     display: inline-flex;
     align-items: center;
@@ -2007,4 +1995,569 @@ button {
 #appMessageDialog .modal-footer button:focus-visible {
     outline: 2px solid #82bfff;
     outline-offset: 2px;
+}
+
+/* Keyboard focus. Clicked controls give it up (releaseFocusAfterClick). */
+:focus-visible {
+    outline: 1px solid #5a9fd4;
+}
+
+/* Player icons without frames, all equally high */
+.control-section-inner {
+    --icon-height: 14px;
+}
+
+#transportButtons {
+    display: flex;
+    gap: 5px;
+}
+
+#transportButtons[hidden] {
+    display: none;
+}
+
+.icon-btn {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    padding: 3px !important;
+    border: none;
+    background: none;
+    color: inherit;
+    opacity: 0.85;
+}
+
+.icon-btn:is(:hover, :active) {
+    background: none;
+    opacity: 1;
+    filter: brightness(1.15);
+}
+
+.icon-btn :is(svg, img) {
+    display: block;
+    height: var(--icon-height);
+    fill: currentColor;
+}
+
+#playPauseBtn:not(.playing) .pause-shape,
+#playPauseBtn.playing .play-shape {
+    display: none;
+}
+
+/* Title bar: the page draws it, Windows puts its three buttons on the right */
+:root {
+    --bar: 32px;                /* height: titleBarOverlay in main.js */
+    --window-button: 46px;      /* width of a Windows title bar button */
+}
+
+.search-window {
+    --bar: 0px;
+}
+
+#titlebar {
+    height: var(--bar);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-left: 9px;
+    /* room for the system buttons */
+    padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+    background-color: var(--window);
+    -webkit-app-region: drag;
+    user-select: none;
+}
+
+#titlebar > img {
+    width: 21px;
+    height: 21px;
+}
+
+#windowTitle {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    opacity: 0.7;
+}
+
+#titleButtons {
+    display: flex;
+    align-self: stretch;
+    -webkit-app-region: no-drag;
+}
+
+#titleButtons button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--window-button);
+    height: 100% !important;
+    padding: 0 !important;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+}
+
+#titleButtons button[hidden] {
+    display: none;
+}
+
+#titleButtons button:hover {
+    background-color: color-mix(in srgb, var(--on-window) 13%, var(--window));
+}
+
+#titleButtons .action {
+    color: var(--blue);
+}
+
+#titleButtons :is(svg, img) {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+#titleButtons .filled {
+    fill: currentColor;
+    stroke: none;
+}
+
+.light-window #titleButtons img {
+    filter: brightness(0.3);
+}
+
+/* Chosen in the settings: blue squares with white signs */
+.blue-buttons #titleButtons .action {
+    width: var(--bar);
+    margin-right: 4px;
+    border-radius: 5px;
+    color: #fff;
+    background-color: #007bff;
+}
+
+.blue-buttons #titleButtons .action:hover {
+    background-color: #0056b3;
+}
+
+/* While another window of the app is open, these would open a second one over it */
+body:has(.modal[style*="display"]:not([style*="display: none"])) #titleButtons button:not(#searchBtn) {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+/* Without the frame, the columns stand directly on the window and give the boxes above them their width */
+.no-frame :is(.classifications-section, .filter-options) {
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.no-frame .classifications-section > .section-header {
+    display: none !important;
+}
+
+.no-frame .main-container > .section:not(.classifications-section) {
+    max-width: var(--columns-width);
+}
+
+body:not(.custom-fields) #classificationsContent .column-content:not(:has([value="Other"]:checked)) .other-input {
+    display: none;
+}
+
+/* Miniplayer ("mini"): the player and a picture; "picture": nothing but the picture */
+body:is([data-mode="mini"], [data-mode="picture"]) {
+    --bar: 0px;
+    user-select: none;
+}
+
+body:is([data-mode="mini"], [data-mode="picture"]) :is(#titlebar, #toolbar, .classifications-section, .sidebar-wrapper),
+[data-mode="picture"] .main-container {
+    display: none;
+}
+
+#miniPicture {
+    display: none;
+    position: relative;
+    overflow: hidden;
+    background-color: #000;
+}
+
+:is([data-mode="mini"], [data-mode="picture"]) #miniPicture {
+    display: block;
+}
+
+[data-mode="mini"] .app-layout {
+    padding: 5px;
+}
+
+[data-mode="mini"] .main-container {
+    padding: 0;
+}
+
+/* The player stands directly on the window */
+[data-mode="mini"] .main-container > .player-group {
+    max-width: none;
+    border-color: transparent;
+    background: none;
+    color: var(--on-window);
+}
+
+[data-mode="mini"] #miniPicture {
+    flex: 0 0 var(--mini-picture-width);
+    border-radius: 3px;
+}
+
+[data-mode="picture"] #miniPicture {
+    flex: 1;
+}
+
+#miniPicture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* A thin line, but easy to hit. The edges stay free for resizing the window. */
+#pictureTimeline {
+    display: none;
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    width: calc(100% - 24px);
+    height: 14px;
+    margin: 0;
+    appearance: none;
+    cursor: pointer;
+    background: linear-gradient(to right, var(--blue) var(--played, 0%), rgb(255 255 255 / 35%) 0) center / 100% 2px no-repeat;
+}
+
+#pictureTimeline::-webkit-slider-thumb {
+    appearance: none;
+    width: 0;
+}
+
+[data-mode="picture"] #miniPicture:hover #pictureTimeline {
+    display: block;
+}
+
+/* Settings, like in Video Audio Image Viewer */
+#settings {
+    width: min(570px, 94vw);
+    height: calc(100% - var(--bar));
+    max-height: none;
+    margin: var(--bar) auto 0;
+    padding: 14px;
+    border: 1px solid #454545;
+    background-color: #202020;
+    color: #ddd;
+    font-size: 12px;
+    color-scheme: dark;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    outline: none;
+}
+
+#settings::backdrop {
+    background-color: rgb(0 0 0 / 50%);
+    backdrop-filter: blur(3px);
+}
+
+#settings > * {
+    margin-bottom: 11px;
+}
+
+#settings > label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+/* Names of sliders and lists are equally wide */
+#settings > label > span:first-child {
+    width: 190px;
+}
+
+#settings select {
+    height: 22px;
+}
+
+#settings [type="range"] {
+    width: 200px;
+    accent-color: var(--blue);
+}
+
+.languages,
+.settings-files {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.languages button {
+    padding: 3px !important;
+    border: none;
+    border-radius: 4px;
+    background: none;
+}
+
+.languages button.selected {
+    outline: 1px solid #87d8ff;
+}
+
+.languages img {
+    display: block;
+    width: 30px;
+    height: 20px;
+    border-radius: 2px;
+}
+
+#closeSettings {
+    margin-left: auto;
+}
+
+#closeSettings:hover {
+    background-color: #3c3c3c;
+}
+
+#closeSettings svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: #ddd;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+}
+
+#settings .hint {
+    color: #aaa;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+#shortcutMessage {
+    color: #ffb74d;
+}
+
+#shortcutMessage:empty {
+    display: none;
+}
+
+#settings table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    text-align: left;
+}
+
+#settings :is(th, td) {
+    padding: 4px 6px;
+    border-bottom: 1px solid #333;
+}
+
+#settings th {
+    color: #888;
+    font-weight: normal;
+}
+
+#settings :is(th, td):last-child {
+    width: 180px;
+}
+
+.binding {
+    min-width: 148px;
+    text-align: left;
+    border: none;
+    background-color: #2e2e2e;
+}
+
+.binding.recording {
+    outline: 1px solid #87d8ff;
+    color: #87d8ff;
+}
+
+/* Permutation window: the choices, or a script when "Smart permutation" is checked */
+#permutationModal .modal-body {
+    overflow-y: auto;
+}
+
+#manualFilters {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 220px;
+}
+
+/* In a low window the columns shrink and scroll */
+#manualFilters .filter-options {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+#manualFilters .horizontal-scroll {
+    height: auto;
+    min-height: 0;
+}
+
+#permutationContent {
+    height: auto;
+}
+
+#manualFilters > :not(.filter-options) {
+    flex-shrink: 0;
+}
+
+#manualFilters[inert] {
+    opacity: 0.35;
+}
+
+#createPermutationSubmitBtn {
+    margin-left: auto;
+}
+
+#smartRow {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 5px;
+    width: max-content;
+}
+
+#smartPanel:not([hidden]) {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: 5px;
+    /* the text does not widen the window */
+    width: 0;
+    min-width: 100%;
+}
+
+#smartPanel textarea {
+    field-sizing: content; /* as high as the text */
+    width: 100%;
+    max-height: 30vh;
+    padding: 4px 5px;
+    resize: none;
+    font: inherit;
+    color-scheme: dark;
+    color: #e0e0e0;
+    background-color: #1a1a1a;
+    border: 1px solid #555;
+    border-radius: 3px;
+}
+
+#smartPanel #smartScript {
+    font-family: Consolas, monospace;
+}
+
+.smart-buttons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.smart-buttons button {
+    flex-shrink: 0;
+}
+
+#smartStatus {
+    color: #aaa;
+}
+
+#smartStatus.error {
+    color: #ff7b6e;
+}
+
+#configMenu {
+    inset: auto;
+    padding: 2px;
+    color: #e0e0e0;
+    background: #2b2b2b;
+    border: 1px solid #5a9fd4;
+    border-radius: 3px;
+    box-shadow: 0 6px 18px rgb(0 0 0 / 55%);
+}
+
+#configMenu:popover-open {
+    display: flex;
+    flex-direction: column;
+}
+
+#configMenu > div {
+    overflow-y: auto;
+}
+
+#configMenu button {
+    display: block;
+    width: 100%;
+    padding: 3px 6px !important;
+    text-align: left;
+    background: none;
+    border: none;
+}
+
+#configMenu button:hover {
+    background: #44515c;
+}
+
+#configMenu > button {
+    flex-shrink: 0;
+    border-top: 1px solid #555;
+    border-radius: 0;
+}
+
+#copyConfigs {
+    width: min(420px, 94vw);
+    max-height: 80vh;
+    margin: auto;
+    padding: 0;
+    color: #e0e0e0;
+    background: #2b2b2b;
+    border: 1px solid #444;
+    border-radius: 8px;
+    color-scheme: dark;
+}
+
+#copyConfigs::backdrop {
+    background: rgb(0 0 0 / 50%);
+}
+
+#copyConfigs form {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(80vh - 2px);
+}
+
+#copyConfigs p {
+    padding: 8px 10px;
+    line-height: 1.4;
+}
+
+#copyConfigs .playlist-item {
+    flex-shrink: 0;
+    gap: 3px;
+    padding: 5px 10px;
+    cursor: pointer;
+    user-select: none;
+}
+
+#copyConfigs .playlist-item input {
+    margin: 0 5px 0 0;
+}
+
+#copyConfigs .playlist-list {
+    padding: 0;
+}
+
+#copyConfigs .modal-footer {
+    justify-content: flex-end;
 }

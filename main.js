@@ -1,8 +1,12 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, safeStorage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { replacePlaylistFiles } = require('./playlistTransaction');
 const { attachSearch } = require('./searchWindow');
+const { attachWindowModes, setTitleBarColors, onScreen, TITLE_BAR } = require('./windowModes');
+const { VideoDetails } = require('./videoDetails');
+const { collectFacts, buildRequest } = require('./songFacts');
+const { askAI, signIn, cancel: cancelAI } = require('./aiPrograms');
 const { pathToFileURL } = require('url');
 const { execFile, execSync, spawn } = require('child_process');
 const executeMediaTool = require('util').promisify(execFile);
@@ -149,11 +153,17 @@ function getAppIconPath() {
   return undefined;
 }
 
+const SHOW_WINDOW_AFTER_MS = 3000; // even if the page does not answer
+let fittedWindow = null;
+
 function createWindow() {
   const appIconPath = getAppIconPath();
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    titleBarStyle: 'hidden', // the page draws the bar, the system its own three buttons on it
+    titleBarOverlay: TITLE_BAR,
+    show: false, // shown when the page has told how wide its columns are
     icon: appIconPath,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -163,9 +173,38 @@ function createWindow() {
   });
 
   attachSearch(mainWindow, { icon: appIconPath });
+  attachWindowModes(mainWindow);
   mainWindow.loadFile('index.html');
   // mainWindow.webContents.openDevTools();
+  const window = mainWindow;
+  setTimeout(() => { if (!window.isDestroyed() && !window.isVisible()) window.show(); }, SHOW_WINDOW_AFTER_MS);
 }
+
+ipcMain.handle('fit-window-width', (event, width) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  const area = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+  const frame = mainWindow.getSize()[0] - mainWindow.getContentSize()[0];
+  mainWindow.setContentSize(Math.min(Math.ceil(width), area.width - frame), mainWindow.getContentSize()[1]);
+  if (mainWindow === fittedWindow) return mainWindow.setBounds(onScreen(mainWindow.getBounds()));
+  fittedWindow = mainWindow; // it has just opened
+  mainWindow.center();
+  mainWindow.show();
+});
+
+/** Moves only the lower edge, unless the window would leave the screen. */
+ipcMain.handle('fit-window-height', (event, height) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  const area = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+  const frame = mainWindow.getSize()[1] - mainWindow.getContentSize()[1];
+  mainWindow.setContentSize(mainWindow.getContentSize()[0], Math.min(Math.ceil(height), area.height - frame));
+  mainWindow.setBounds(onScreen(mainWindow.getBounds()));
+});
+
+ipcMain.on('title-bar-colors', (event, colors) => {
+  if (mainWindow && event.sender === mainWindow.webContents) setTitleBarColors(colors);
+});
 
 app.whenReady().then(() => {
   updateYtDlpOnStartup();
@@ -507,7 +546,9 @@ ipcMain.handle('download-thumbnail', async (event, { videoId, outputPath, baseFi
   return { success: false, error: failure.message };
 });
 
-ipcMain.handle('get-video-info', async (event, videoId) => {
+const videoDetails = new VideoDetails(__dirname);
+
+async function fetchVideoInfo(videoId) {
   const commonArgs = [...getYtDlpSharedArgs(), '--dump-single-json', '--no-download', '--no-playlist'];
 
   try {
@@ -520,7 +561,13 @@ ipcMain.handle('get-video-info', async (event, videoId) => {
 
       if (result.success) {
         const info = JSON.parse(result.stdout);
-        return { success: true, title: info.title || `Video_${videoId}` };
+        let details = null;
+        try {
+          details = videoDetails.remember(videoId, info);
+        } catch (err) {
+          console.warn('[Video details] Not saved:', err.message); // a download must not fail because of this
+        }
+        return { success: true, title: info.title || `Video_${videoId}`, details };
       }
 
       lastError = formatYtDlpError(result);
@@ -535,7 +582,13 @@ ipcMain.handle('get-video-info', async (event, videoId) => {
   } catch (err) {
     return { success: false, error: err.message };
   }
-});
+}
+
+ipcMain.handle('get-video-info', (event, videoId) => fetchVideoInfo(videoId));
+
+// Channel and upload date; with lookUp, an unknown video is looked up on YouTube.
+ipcMain.handle('get-video-details', async (event, { videoId, musicDirectory, lookUp }) =>
+  videoDetails.known(videoId, musicDirectory) ?? (lookUp ? (await fetchVideoInfo(videoId)).details ?? null : null));
 
 // New handler for uploading cookies.txt
 ipcMain.handle('upload-cookies-txt', async (event) => {
@@ -658,9 +711,9 @@ ipcMain.handle('copy-into-dir', async (event, { src, dir }) => {
   }
 });
 
-// Open-file dialog that always starts in `defaultDir`. A file picked from anywhere
-// else is copied into `defaultDir` automatically so the app stays portable.
-ipcMain.handle('select-file-in-dir', async (event, { defaultDir, filters, title }) => {
+// Open-file dialog that always starts in `defaultDir`. Unless `copy` is false, a file picked from
+// anywhere else is copied into `defaultDir` automatically so the app stays portable.
+ipcMain.handle('select-file-in-dir', async (event, { defaultDir, filters, title, copy = true }) => {
   fs.mkdirSync(defaultDir, { recursive: true });
   const result = await dialog.showOpenDialog(mainWindow, {
     title,
@@ -669,6 +722,10 @@ ipcMain.handle('select-file-in-dir', async (event, { defaultDir, filters, title 
     filters: filters || [{ name: 'All Files', extensions: ['*'] }]
   });
   if (result.canceled || result.filePaths.length === 0) return null;
+  if (!copy) {
+    const [file] = result.filePaths;
+    return { path: file, outside: !isInsideDir(file, defaultDir) };
+  }
   try {
     const res = copyIntoDir(result.filePaths[0], defaultDir);
     return { path: res.path, original: result.filePaths[0], copied: res.copied };
@@ -677,6 +734,43 @@ ipcMain.handle('select-file-in-dir', async (event, { defaultDir, filters, title 
     return { path: result.filePaths[0], original: result.filePaths[0], copied: false, error: err.message };
   }
 });
+
+// ============================================================
+// Saved permutations and smart permutations
+// ============================================================
+
+const MAX_PERMUTATION_FILE_BYTES = 5 * 1024 * 1024;
+const isListOfTexts = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+
+/** Old files hold only the criteria: { column: [values] }. */
+function isPermutationConfig(data) {
+  const criteria = data?.criteria ?? data;
+  if (!criteria || typeof criteria !== 'object' || Array.isArray(criteria)) return false;
+  const lists = Object.values(criteria);
+  return lists.length > 0 && lists.every(isListOfTexts);
+}
+
+/** Permutation files that lie directly in `dir`, sorted by name. */
+ipcMain.handle('list-permutation-configs', async (event, dir) => {
+  const found = [];
+  for (const entry of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isFile() || !/\.json$/i.test(entry.name)) continue;
+    const file = path.join(dir, entry.name);
+    try {
+      if ((await fs.promises.stat(file)).size > MAX_PERMUTATION_FILE_BYTES) continue;
+      if (isPermutationConfig(JSON.parse(await fs.promises.readFile(file, 'utf8')))) found.push({ name: entry.name, path: file });
+    } catch { /* another kind of file */ }
+  }
+  return found.sort((a, b) => a.name.localeCompare(b.name));
+});
+
+/** All songs as a filter script gets them; as text, which crosses to the page much faster. */
+ipcMain.handle('smart-songs', (event, library) => JSON.stringify(collectFacts(JSON.parse(library), __dirname).songs));
+ipcMain.handle('smart-request', (event, { library, wish, table }) =>
+  buildRequest(collectFacts(JSON.parse(library), __dirname), wish, table, __dirname));
+ipcMain.handle('ai-ask', (event, { program, request }) => askAI(program, request));
+ipcMain.handle('ai-sign-in', (event, program) => signIn(program));
+ipcMain.on('ai-cancel', cancelAI);
 
 // ============================================================
 // YouTube Data API (API key only => public playlists of a channel)

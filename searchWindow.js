@@ -88,12 +88,6 @@ function attachSearch(mainWindow, options) {
     player = mainWindow;
     icon = options.icon;
 
-    player.webContents.on('before-input-event', (event, input) => {
-        const modifier = process.platform === 'darwin' ? input.meta : input.control;
-        if (input.type !== 'keyDown' || !modifier || input.shift || input.alt || input.key.toLowerCase() !== 'f') return;
-        event.preventDefault();
-        openSearch();
-    });
     player.on('close', event => {
         if (!search || !unsaved) return;
         event.preventDefault();
@@ -110,6 +104,7 @@ function attachSearch(mainWindow, options) {
 const fromPlayer = event => player && event.sender === player.webContents;
 const fromSearch = event => search && event.sender === search.webContents;
 
+ipcMain.on('search-open', event => { if (fromPlayer(event)) openSearch(); });
 ipcMain.on('search-reply', (event, { id, result, error }) => {
     const request = fromPlayer(event) && waiting.get(id);
     if (!request) return;
@@ -131,12 +126,15 @@ ipcMain.handle('search-load', async event => {
     songPaths = new Map(library.songs.map(song => [song.id, song.path]));
     thumbnailDir = library.thumbnailDirectory;
     folders = statsFolders(library.musicDirectory, appDir);
-    return JSON.stringify(loadSongTable({
-        library,
-        folders,
-        playlistFile: path.join(appDir, 'YouTube_Backup_Data', 'playlist_data.json'),
-        channels: id => analyzer.known(id)
-    }));
+    return JSON.stringify({
+        interface: library.interface,
+        ...loadSongTable({
+            library,
+            folders,
+            playlistFile: path.join(appDir, 'YouTube_Backup_Data', 'playlist_data.json'),
+            channels: id => analyzer.known(id)
+        })
+    });
 });
 
 // Classifications belong to the CSV that is open in the main window and are also copied to the Song Stats tables.

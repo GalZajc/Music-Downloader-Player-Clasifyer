@@ -11,7 +11,7 @@ test('dark centered app dialogs replace native alerts and queue safely', async (
         args: ['--no-sandbox']
     });
     try {
-        const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+        const page = await browser.newPage({ locale: 'en-US', viewport: { width: 900, height: 600 } });
         const errors = [];
         const nativeDialogs = [];
         page.on('pageerror', error => errors.push(error.message));

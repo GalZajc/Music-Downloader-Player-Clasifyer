@@ -25,6 +25,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     spawnYtDlp: (videoId, outputPath, baseFilename) => ipcRenderer.invoke('spawn-yt-dlp', { videoId, outputPath, baseFilename }),
     downloadThumbnail: (videoId, outputPath, baseFilename) => ipcRenderer.invoke('download-thumbnail', { videoId, outputPath, baseFilename }),
     getVideoInfo: (videoId) => ipcRenderer.invoke('get-video-info', videoId),
+    getVideoDetails: (videoId, musicDirectory, lookUp) => ipcRenderer.invoke('get-video-details', { videoId, musicDirectory, lookUp }),
+    fitWindowWidth: (width) => ipcRenderer.invoke('fit-window-width', width),
+    fitWindowHeight: (height) => ipcRenderer.invoke('fit-window-height', height),
+    setTitleBarColors: (colors) => ipcRenderer.send('title-bar-colors', colors),
+    setWindowMode: (mode, size) => ipcRenderer.invoke('window-mode', { mode, size }),
+    dragWindow: (active) => ipcRenderer.send('window-drag', active),
     fileExists: (filePath) => ipcRenderer.invoke('file-exists', filePath),
     getAppPath: () => ipcRenderer.invoke('get-app-path'),
     // Portable-app helpers
@@ -34,7 +40,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     copyFile: (src, dest, overwrite) => ipcRenderer.invoke('copy-file', { src, dest, overwrite }),
     copyIntoDir: (src, dir) => ipcRenderer.invoke('copy-into-dir', { src, dir }),
     selectFileInDir: (options) => ipcRenderer.invoke('select-file-in-dir', options),
+    // Saved and smart permutations
+    listPermutationConfigs: (dir) => ipcRenderer.invoke('list-permutation-configs', dir),
+    getSmartSongs: (library) => ipcRenderer.invoke('smart-songs', library),
+    getSmartRequest: (library, wish, table) => ipcRenderer.invoke('smart-request', { library, wish, table }),
+    askAI: (program, request) => ipcRenderer.invoke('ai-ask', { program, request }),
+    signInAI: (program) => ipcRenderer.invoke('ai-sign-in', program),
+    cancelAI: () => ipcRenderer.send('ai-cancel'),
     // Search window
+    openSearch: () => ipcRenderer.send('search-open'),
     notifySearch: (type, payload) => ipcRenderer.send('search-notify', { type, payload }),
     onSearchRequest: (handler) => ipcRenderer.on('search-request', async (event, { id, type, payload }) => {
         let reply;

@@ -68,7 +68,7 @@ function fixture() {
     });
 
     const source = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
-    const Player = vm.runInNewContext(source + '\nMP3CategoryPlayer', { window, document, console: silentConsole });
+    const Player = vm.runInNewContext(source + '\nMP3CategoryPlayer', { window, document, console: silentConsole, t: text => text, setText: (element, ...parts) => { element.textContent = parts.join(' '); } });
     const app = Object.assign(Object.create(Player.prototype), {
         musicDirectory: '/test/Music',
         allSongNames: [],
@@ -78,8 +78,9 @@ function fixture() {
         songDurations: {},
         songPeaks: {},
         config: {},
-        selectedPlaylists: [],
-        selectedSongs: [],
+        selectedPlaylists: null,
+        selectedSongs: null,
+        smartPermutation: { enabled: false },
         updateStats() {},
         closePermutationModal() {},
         playCurrentSong() { this.playCount = (this.playCount || 0) + 1; },
@@ -113,7 +114,7 @@ test('retries only new failures and makes the recovered audio immediately usable
     assert.equal(app.unclassifiedSongs[0], 'heals_later-(heals_later).mp3');
     assert.equal(app.playCount, undefined);
 
-    app.selectedPlaylists = ['pl'];
+    app.selectedPlaylists = new Set(['pl']);
     await app.createPermutation();
     assert.equal(app.songPermutation[0], 'heals_later-(heals_later).mp3');
 });

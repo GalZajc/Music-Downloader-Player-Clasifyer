@@ -1,0 +1,120 @@
+/* The three shapes of the main window: normal, miniplayer (player and picture) and picture only. */
+const { ipcMain, screen } = require('electron');
+
+const TITLE_BAR = { color: '#1a1a1a', symbolColor: '#d3d3d3', height: 32 }; // height: --bar in styles.css; the colours follow the settings
+const NO_TITLE_BAR = { color: '#00000000', symbolColor: '#00000000', height: 1 }; // Windows cannot hide its buttons, only shrink them away
+const MINI_MIN_WIDTH = 420;
+const PICTURE_WIDTH = 384;              // when it is opened for the first time
+const PICTURE_MIN_WIDTH = 100;
+const DRAG_THRESHOLD = 4;               // pixels; the same in miniPlayer.js
+const DRAG_INTERVAL_MS = 8;
+
+let window = null;
+let mode = 'normal';
+let normal = null;                      // { bounds, maximized } to return to
+let corner = null;                      // top right corner of the small window, kept while the app runs
+let pictureWidth = PICTURE_WIDTH;
+let dragTimer = null;
+
+/** Moves the rectangle inside the screen it is mostly on. */
+function onScreen({ x, y, width, height }) {
+    const { workArea: area } = screen.getDisplayMatching({ x, y, width, height });
+    return {
+        x: Math.max(area.x, Math.min(x, area.x + area.width - width)),
+        y: Math.max(area.y, Math.min(y, area.y + area.height - height)),
+        width,
+        height
+    };
+}
+
+function rememberPlace() {
+    const bounds = window.getBounds();
+    if (mode === 'normal') {
+        normal = { bounds: window.getNormalBounds(), maximized: window.isMaximized() };
+        return;
+    }
+    corner = { right: bounds.x + bounds.width, top: bounds.y };
+    if (mode === 'picture') pictureWidth = bounds.width;
+}
+
+function place(width, height) {
+    const start = corner ?? { right: normal.bounds.x + width, top: normal.bounds.y + TITLE_BAR.height };
+    window.setBounds(onScreen({ x: start.right - width, y: start.top, width, height }));
+}
+
+function setTitleBarColors({ color, symbolColor }) {
+    Object.assign(TITLE_BAR, { color, symbolColor });
+    window.setBackgroundColor(color);
+    if (mode === 'normal') window.setTitleBarOverlay(TITLE_BAR);
+}
+
+/** `size`: { width, height } of the miniplayer or { ratio } of the picture. */
+function setMode(next, size) {
+    if (next === 'normal' && mode === 'normal') return;
+    stopDrag();
+    rememberPlace();
+    window.setAspectRatio(0);
+    window.setMinimumSize(0, 0);
+    window.setMaximumSize(0, 0);
+    if (next === 'normal') {
+        window.setTitleBarOverlay(TITLE_BAR);
+        window.setMaximizable(true);
+        window.setBounds(normal.bounds);
+        if (normal.maximized) window.maximize();
+    } else {
+        if (window.isMaximized()) window.unmaximize();
+        window.setMaximizable(false);
+        window.setTitleBarOverlay(NO_TITLE_BAR);
+        if (next === 'mini') {
+            const width = Math.ceil(size.width);
+            const height = Math.ceil(size.height);
+            place(width, height);
+            window.setMinimumSize(Math.min(width, MINI_MIN_WIDTH), height);
+            window.setMaximumSize(10000, height);
+        } else {
+            place(pictureWidth, Math.round(pictureWidth / size.ratio));
+            window.setMinimumSize(PICTURE_MIN_WIDTH, Math.round(PICTURE_MIN_WIDTH / size.ratio));
+            window.setAspectRatio(size.ratio);
+        }
+    }
+    mode = next;
+}
+
+// The page cannot use Windows' own dragging, which would swallow the clicks on the picture.
+function startDrag() {
+    stopDrag();
+    const from = screen.getCursorScreenPoint();
+    const bounds = window.getBounds();
+    let moving = false;
+    dragTimer = setInterval(() => {
+        if (window.isDestroyed()) return stopDrag();
+        const to = screen.getCursorScreenPoint();
+        const x = to.x - from.x;
+        const y = to.y - from.y;
+        moving ||= Math.hypot(x, y) >= DRAG_THRESHOLD;
+        if (moving) window.setBounds({ ...bounds, x: bounds.x + x, y: bounds.y + y });
+    }, DRAG_INTERVAL_MS);
+}
+
+function stopDrag() {
+    clearInterval(dragTimer);
+    dragTimer = null;
+}
+
+const fromWindow = event => window && !window.isDestroyed() && event.sender === window.webContents;
+
+ipcMain.handle('window-mode', (event, { mode: next, size }) => { if (fromWindow(event)) setMode(next, size); });
+ipcMain.on('window-drag', (event, active) => {
+    if (!fromWindow(event)) return;
+    if (active && mode !== 'normal') startDrag();
+    else stopDrag();
+});
+
+/** Connects a newly created main window. */
+function attachWindowModes(mainWindow) {
+    window = mainWindow;
+    mode = 'normal';
+    normal = corner = null;
+}
+
+module.exports = { attachWindowModes, setTitleBarColors, onScreen, TITLE_BAR };

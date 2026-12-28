@@ -49,7 +49,7 @@
     const edited = (row, column) => edits.get(row.id)?.[column.group]?.[column.key];
     const valueOf = (row, column) => edited(row, column) ?? original(row, column);
     const optionValue = option => option.value ?? option;
-    const optionLabel = option => option.label ?? option;
+    const optionLabel = option => option.label ? t(option.label) : option;
 
     function display(row, column) {
         const value = valueOf(row, column);
@@ -58,7 +58,7 @@
         if (column.type === 'decibel') return `${(20 * Math.log10(value)).toFixed(1).replace('-0.0', '0.0')} dB`;
         if (column.type === 'list') return value.join(', ');
         const option = column.options?.find(item => item.value === value);
-        return option ? option.label : value;
+        return option ? optionLabel(option) : value;
     }
 
     function setValue(row, column, value) {
@@ -82,12 +82,12 @@
     function updateSaveButton() {
         const count = countEdits();
         saveBtn.disabled = saving || count === 0;
-        saveBtn.textContent = count ? `Save (${count})` : 'Save';
+        setText(saveBtn, count ? `Save (${count})` : 'Save');
         api.setUnsaved(count > 0);
     }
 
     function showStatus(text, isError = false) {
-        status.textContent = text;
+        setText(status, text);
         status.classList.toggle('error', isError);
     }
 
@@ -110,11 +110,11 @@
 
     function renderHead() {
         const arrow = column => sort.column === column ? (sort.descending ? ' ▾' : ' ▴') : '';
-        const thumb = createCell('thumb', 0, 'Thumbnail');
-        const title = createCell('title', 0, `Name${arrow(null)}`);
+        const thumb = createCell('thumb', 0, t('Thumbnail'));
+        const title = createCell('title', 0, t('Name') + arrow(null));
         title.onclick = () => sortBy(null);
         head.replaceChildren(thumb, title, ...columns.map(column => {
-            const cell = createCell(columnClass(column), column.width, column.label + arrow(column));
+            const cell = createCell(columnClass(column), column.width, t(column.label) + arrow(column));
             cell.setAttribute('role', 'columnheader');
             cell.onclick = () => sortBy(column);
             return cell;
@@ -153,7 +153,7 @@
         playIcon.className = 'play-icon';
         const edit = document.createElement('button');
         edit.className = 'thumb-edit';
-        edit.title = 'Change thumbnail';
+        edit.title = t('Change thumbnail');
         edit.innerHTML = EDIT_ICON;
         edit.onclick = event => { event.stopPropagation(); openThumbnailDialog(element.song); };
         thumb.append(image, playIcon, edit);
@@ -181,13 +181,13 @@
             element.imageLoaded = false;
             thumb.firstChild.removeAttribute('src'); // until loadImages(), rather than another song's picture
         }
-        setText(title, row.title, `${row.title}\n${row.id}`);
+        fillCell(title, row.title, `${row.title}\n${row.id}`);
 
         columns.forEach((column, index) => {
             const cell = element.children[index + 2]; // after the thumbnail and the name
             if (cell === openCell) return;
             const text = display(row, column);
-            setText(cell, text, column.type === 'list' ? valueOf(row, column).join('\n') : text);
+            fillCell(cell, text, column.type === 'list' ? valueOf(row, column).join('\n') : text);
             cell.classList.toggle('changed', edited(row, column) !== undefined);
         });
     }
@@ -202,7 +202,7 @@
         }
     }
 
-    function setText(cell, text, tooltip) {
+    function fillCell(cell, text, tooltip) {
         if (cell.text === text && cell.tooltip === tooltip) return;
         cell.text = cell.firstChild.textContent = text;
         cell.tooltip = cell.title = tooltip;
@@ -602,7 +602,7 @@
     }
 
     function showDropText(error) {
-        drop.textContent = error ?? 'Paste (Ctrl+V) or drop an image here';
+        setText(drop, error ?? 'Paste (Ctrl+V) or drop an image here');
         drop.classList.toggle('error', !!error);
     }
 
@@ -674,18 +674,20 @@
         if (document.querySelector('dialog[open]')) return;
         if (isShortcut(event, 'f')) { event.preventDefault(); focusSearch(); return; }
         if (isShortcut(event, 's')) { event.preventDefault(); save(); return; }
-        if (event.target === searchInput || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.target === searchInput && !shortcuts.allowedWhileTyping(event)) return;
 
         // The same keys as in the main window
         const actions = {
-            'Enter': save,
-            ' ': () => api.player('toggle'),
-            'ArrowRight': () => api.player('seekBy', SEEK_SECONDS),
-            'ArrowLeft': () => api.player('seekBy', -SEEK_SECONDS)
+            playPause: () => api.player('toggle'),
+            seekForward: () => api.player('seekBy', SEEK_SECONDS),
+            seekBack: () => api.player('seekBy', -SEEK_SECONDS),
+            previous: () => api.player('previous'),
+            next: () => api.player('next')
         };
-        if (!actions[event.key]) return;
+        const action = actions[shortcuts.actionOf(event)] ?? (shortcuts.read(event) === 'Enter' ? save : null);
+        if (!action) return;
         event.preventDefault();
-        actions[event.key]();
+        action();
     });
     document.addEventListener('mousedown', event => {
         if (!menu.hidden && !menu.contains(event.target) && !openCell?.contains(event.target)) closeEditor();
@@ -712,6 +714,7 @@
             if (token !== loadToken) return;
             const { scrollTop, scrollLeft } = table;
             closeEditor();
+            useInterface(data.interface);
             thumbnailUrl = data.thumbnailUrl;
             columns = data.columns;
             rows = data.rows;
@@ -742,8 +745,24 @@
         keepEntry(id, entry);
     }
 
+    /** Language and shortcuts chosen in the main window. */
+    function useInterface(settings) {
+        songUtils.applyShades(settings.windowShade, settings.boxShade);
+        shortcuts.set(settings.shortcuts);
+        i18n.setLanguage(settings.language);
+    }
+    i18n.onChange(() => {
+        if (!columns.length) return;
+        closeEditor();
+        renderHead();
+        clearRows();
+        renderVisible();
+        loadImages();
+    });
+
     let reloadTimer;
     const events = {
+        'interface': useInterface,
         'focus': focusSearch,
         'player': showPlayer,
         'confirm-close': confirmClose,
