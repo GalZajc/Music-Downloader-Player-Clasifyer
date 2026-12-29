@@ -813,8 +813,7 @@ body.wide-pictures {
     cursor: pointer;
     font-size: 14px;
     padding: 2px 0;
-    width: 55px;
-    /* Matches .thumbnail-item width */
+    width: var(--picture-width);
     height: 24px;
     transition: background-color 0.2s, color 0.2s;
     z-index: 10;

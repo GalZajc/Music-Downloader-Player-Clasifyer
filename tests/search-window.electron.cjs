@@ -785,6 +785,8 @@ test('Look of the window, fitting the height and the settings behind them', { ti
         await setting('tablePictureShape').selectOption('square');
     });
     assert.deepEqual([await size(page, '.thumbnail-item'), await size(search, '.song-row .thumb'), await size(search, '.song-row .thumb img')], [[91, 51], [63, 43], [43, 43]]);
+    const sides = await page.evaluate(() => ['#centerSongBtn', '.thumbnail-item'].map(name => { const { left, right } = document.querySelector(name).getBoundingClientRect(); return [left, right]; }));
+    assert.deepEqual(sides[0], sides[1], 'the target button is as wide as the pictures');
     assert.ok(await search.locator('#songTableHead .thumb').evaluate(element => [element, element.firstElementChild ?? element].every(item => item.scrollWidth <= item.clientWidth)), 'the name of the column fits');
     assert.deepEqual(await search.evaluate(() => { const head = document.getElementById('songTableHead'); return [head.offsetWidth, head.lastElementChild.offsetLeft + head.lastElementChild.offsetWidth]; }).then(([a, b]) => a - b), 0);
     await page.waitForFunction(width => innerWidth === width + 40, before);
